@@ -12,15 +12,19 @@ import {
 import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../../../i18n";
 
-export function DueDatePicker({
-  dueDate,
+type DateField = "start_date" | "due_date";
+
+function IssueDatePicker({
+  value,
+  field,
   onUpdate,
   trigger: customTrigger,
   triggerRender,
   align = "start",
   defaultOpen = false,
 }: {
-  dueDate: string | null;
+  value: string | null;
+  field: DateField;
   onUpdate: (updates: Partial<UpdateIssueRequest>) => void;
   trigger?: React.ReactNode;
   triggerRender?: React.ReactElement;
@@ -31,8 +35,9 @@ export function DueDatePicker({
 }) {
   const { t } = useT("issues");
   const [open, setOpen] = useState(defaultOpen);
-  const date = dueDate ? new Date(dueDate) : undefined;
-  const isOverdue = date ? date < new Date() : false;
+  const date = value ? new Date(value) : undefined;
+  const isOverdue = field === "due_date" && date ? date < new Date() : false;
+  const labels = field === "start_date" ? t(($) => $.pickers.start_date) : t(($) => $.pickers.due_date);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -48,7 +53,7 @@ export function DueDatePicker({
                 {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
               </span>
             ) : (
-              <span className="text-muted-foreground">{t(($) => $.pickers.due_date.trigger_label)}</span>
+              <span className="text-muted-foreground">{labels.trigger_label}</span>
             )}
           </>
         )}
@@ -58,7 +63,7 @@ export function DueDatePicker({
           mode="single"
           selected={date}
           onSelect={(d: Date | undefined) => {
-            onUpdate({ due_date: d ? d.toISOString() : null });
+            onUpdate({ [field]: d ? d.toISOString() : null });
             setOpen(false);
           }}
         />
@@ -68,12 +73,12 @@ export function DueDatePicker({
               variant="ghost"
               size="xs"
               onClick={() => {
-                onUpdate({ due_date: null });
+                onUpdate({ [field]: null });
                 setOpen(false);
               }}
               className="text-muted-foreground hover:text-foreground"
             >
-              {t(($) => $.pickers.due_date.clear_action)}
+              {labels.clear_action}
             </Button>
           </div>
         )}
@@ -98,11 +103,38 @@ export function StartDatePicker({
   defaultOpen?: boolean;
 }) {
   return (
-    <DueDatePicker
-      dueDate={startDate}
-      onUpdate={(updates) =>
-        onUpdate({ start_date: updates.due_date ?? null })
-      }
+    <IssueDatePicker
+      value={startDate}
+      field="start_date"
+      onUpdate={onUpdate}
+      trigger={trigger}
+      triggerRender={triggerRender}
+      align={align}
+      defaultOpen={defaultOpen}
+    />
+  );
+}
+
+export function DueDatePicker({
+  dueDate,
+  onUpdate,
+  trigger,
+  triggerRender,
+  align,
+  defaultOpen,
+}: {
+  dueDate: string | null;
+  onUpdate: (updates: Partial<UpdateIssueRequest>) => void;
+  trigger?: React.ReactNode;
+  triggerRender?: React.ReactElement;
+  align?: "start" | "center" | "end";
+  defaultOpen?: boolean;
+}) {
+  return (
+    <IssueDatePicker
+      value={dueDate}
+      field="due_date"
+      onUpdate={onUpdate}
       trigger={trigger}
       triggerRender={triggerRender}
       align={align}

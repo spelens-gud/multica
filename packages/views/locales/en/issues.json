@@ -137,6 +137,7 @@
     "prop_status": "Status",
     "prop_priority": "Priority",
     "prop_assignee": "Assignee",
+    "prop_start_date": "Start date",
     "prop_due_date": "Due date",
     "prop_project": "Project",
     "prop_labels": "Labels",
@@ -181,6 +182,8 @@
     "changed_assignee": "changed assignee",
     "status_changed": "changed status from {{from}} to {{to}}",
     "priority_changed": "changed priority from {{from}} to {{to}}",
+    "start_date_set": "set start date to {{date}}",
+    "start_date_removed": "removed start date",
     "due_date_set": "set due date to {{date}}",
     "due_date_removed": "removed due date",
     "title_renamed": "renamed this issue from \"{{from}}\" to \"{{to}}\"",
@@ -338,6 +341,10 @@
     "due_date": {
       "trigger_label": "Due date",
       "clear_action": "Clear date"
+    },
+    "start_date": {
+      "trigger_label": "Start date",
+      "clear_action": "Clear start date"
     },
     "label": {
       "trigger_label": "Add label",
