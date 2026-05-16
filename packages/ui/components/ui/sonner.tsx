@@ -11,10 +11,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
   // can disagree with next-themes' `html.dark` class — that's why the toast
   // sometimes rendered light on a dark UI.
   const { resolvedTheme = "system" } = useTheme()
+  const sonnerTheme =
+    resolvedTheme === "catppuccin-dark"
+      ? "dark"
+      : resolvedTheme === "catppuccin-light"
+        ? "light"
+        : resolvedTheme
 
   return (
     <Sonner
-      theme={resolvedTheme as ToasterProps["theme"]}
+      theme={sonnerTheme as ToasterProps["theme"]}
       className="toaster group"
       icons={{
         success: (

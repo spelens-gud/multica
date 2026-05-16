@@ -412,6 +412,69 @@ func (c *Client) GetWorkspaceRepos(ctx context.Context, workspaceID string) (*Wo
 	return &resp, nil
 }
 
+type AgentWorkspaceMaterializationReport struct {
+	Status            string         `json:"status"`
+	MaterializedState map[string]any `json:"materialized_state,omitempty"`
+	LastError         string         `json:"last_error,omitempty"`
+}
+
+func (c *Client) ReportAgentWorkspaceMaterialization(ctx context.Context, workspaceID, agentID string, report AgentWorkspaceMaterializationReport) error {
+	if workspaceID == "" || agentID == "" {
+		return nil
+	}
+	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/agents/%s/workspace/materialization-report", workspaceID, agentID), report, nil)
+}
+
+type CreateAgentSessionRequest struct {
+	AgentID           string         `json:"agent_id"`
+	ParentSessionID   string         `json:"parent_session_id,omitempty"`
+	SessionKey        string         `json:"session_key"`
+	Kind              string         `json:"kind"`
+	Status            string         `json:"status,omitempty"`
+	IssueID           string         `json:"issue_id,omitempty"`
+	ChatSessionID     string         `json:"chat_session_id,omitempty"`
+	TaskID            string         `json:"task_id,omitempty"`
+	RuntimeID         string         `json:"runtime_id,omitempty"`
+	ExternalSessionID string         `json:"external_session_id,omitempty"`
+	WorkDir           string         `json:"work_dir,omitempty"`
+	RoutingContext    map[string]any `json:"routing_context,omitempty"`
+	Metadata          map[string]any `json:"metadata,omitempty"`
+}
+
+func (c *Client) CreateAgentSession(ctx context.Context, workspaceID string, req CreateAgentSessionRequest) (*AgentSessionData, error) {
+	if workspaceID == "" {
+		return nil, nil
+	}
+	var resp AgentSessionData
+	if err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/agent-sessions", workspaceID), req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *Client) ListQueuedAgentSessionMessages(ctx context.Context, workspaceID, agentID string, limit int) ([]AgentSessionMessageData, error) {
+	if workspaceID == "" || agentID == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	var resp []AgentSessionMessageData
+	path := fmt.Sprintf("/api/daemon/workspaces/%s/agents/%s/session-messages/queued?limit=%d", workspaceID, agentID, limit)
+	if err := c.getJSON(ctx, path, &resp); err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
+func (c *Client) MarkAgentSessionMessageDelivered(ctx context.Context, workspaceID, agentID, messageID string) error {
+	if workspaceID == "" || agentID == "" || messageID == "" {
+		return nil
+	}
+	path := fmt.Sprintf("/api/daemon/workspaces/%s/agents/%s/session-messages/%s/delivered", workspaceID, agentID, messageID)
+	return c.postJSON(ctx, path, map[string]any{}, nil)
+}
+
 func (c *Client) postJSON(ctx context.Context, path string, reqBody any, respBody any) error {
 	var body io.Reader
 	if reqBody != nil {

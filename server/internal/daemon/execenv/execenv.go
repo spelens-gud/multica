@@ -49,6 +49,7 @@ type TaskContextForEnv struct {
 	AgentName               string
 	AgentInstructions       string // agent identity/persona instructions, injected into CLAUDE.md
 	AgentSkills             []SkillContextForEnv
+	AgentProfileFiles       []AgentProfileFileForEnv
 	Repos                   []RepoContextForEnv     // workspace repos available for checkout
 	ProjectID               string                  // issue's project, when present
 	ProjectTitle            string                  // human-readable project title
@@ -62,6 +63,14 @@ type TaskContextForEnv struct {
 	AutopilotTriggerPayload string
 	QuickCreatePrompt       string // non-empty for quick-create tasks
 	IsSquadLeader           bool   // true when the agent is acting as a squad leader (may exit silently on no_action)
+	SubagentPrompt          string // non-empty for delegated subagent tasks
+	SourceAgentID           string
+	SourceSessionID         string
+	SubagentTimeoutSeconds  int32
+	GroupID                 string // non-empty for agent group coordinator tasks
+	GroupThreadID           string
+	GroupPrompt             string
+	GroupTimeoutSeconds     int32
 }
 
 // SkillContextForEnv represents a skill to be written into the execution environment.
@@ -75,6 +84,12 @@ type SkillContextForEnv struct {
 type SkillFileContextForEnv struct {
 	Path    string
 	Content string
+}
+
+// AgentProfileFileForEnv is a persisted identity/configuration document for an agent.
+type AgentProfileFileForEnv struct {
+	FileName string
+	Content  string
 }
 
 // Environment represents a prepared, isolated execution environment.

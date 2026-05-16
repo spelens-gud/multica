@@ -174,6 +174,14 @@ type AgentTaskResponse struct {
 	AutopilotSource         string                `json:"autopilot_source,omitempty"`          // manual, schedule, webhook, or api
 	AutopilotTriggerPayload json.RawMessage       `json:"autopilot_trigger_payload,omitempty"` // optional trigger payload for webhook/api runs
 	QuickCreatePrompt       string                `json:"quick_create_prompt,omitempty"`       // user's natural-language input for quick-create tasks
+	SubagentPrompt          string                `json:"subagent_prompt,omitempty"`           // delegated prompt for subagent tasks
+	SourceAgentID           string                `json:"source_agent_id,omitempty"`           // source agent for subagent tasks
+	SourceSessionID         string                `json:"source_session_id,omitempty"`         // source session for subagent tasks
+	SubagentTimeoutSeconds  int32                 `json:"subagent_timeout_seconds,omitempty"`  // optional per-spawn timeout override
+	GroupID                 string                `json:"group_id,omitempty"`                  // agent group for coordinator tasks
+	GroupThreadID           string                `json:"group_thread_id,omitempty"`           // group discussion thread for coordinator tasks
+	GroupPrompt             string                `json:"group_prompt,omitempty"`              // coordinator task objective
+	GroupTimeoutSeconds     int32                 `json:"group_timeout_seconds,omitempty"`     // optional group timeout override
 	SquadID                 string                `json:"squad_id,omitempty"`                  // for quick-create tasks where the picker was a squad; Agent is still the resolved leader
 	SquadName               string                `json:"squad_name,omitempty"`                // display name for the picker squad
 	Kind                    string                `json:"kind"`                                // discriminator: "comment" | "autopilot" | "chat" | "quick_create" | "direct" — used by the activity row to label tasks that have no linked issue
@@ -194,14 +202,15 @@ type ChatAttachmentMeta struct {
 // TaskAgentData holds agent info included in claim responses so the daemon
 // can set up the execution environment (branch naming, skill files, instructions).
 type TaskAgentData struct {
-	ID           string                   `json:"id"`
-	Name         string                   `json:"name"`
-	Instructions string                   `json:"instructions"`
-	Skills       []service.AgentSkillData `json:"skills,omitempty"`
-	CustomEnv    map[string]string        `json:"custom_env,omitempty"`
-	CustomArgs   []string                 `json:"custom_args,omitempty"`
-	McpConfig    json.RawMessage          `json:"mcp_config,omitempty"`
-	Model        string                   `json:"model,omitempty"`
+	ID           string                     `json:"id"`
+	Name         string                     `json:"name"`
+	Instructions string                     `json:"instructions"`
+	Skills       []service.AgentSkillData   `json:"skills,omitempty"`
+	ProfileFiles []AgentProfileFileResponse `json:"profile_files,omitempty"`
+	CustomEnv    map[string]string          `json:"custom_env,omitempty"`
+	CustomArgs   []string                   `json:"custom_args,omitempty"`
+	McpConfig    json.RawMessage            `json:"mcp_config,omitempty"`
+	Model        string                     `json:"model,omitempty"`
 }
 
 func taskToResponse(t db.AgentTaskQueue) AgentTaskResponse {
@@ -258,6 +267,16 @@ func computeTaskKind(t db.AgentTaskQueue) string {
 	}
 	if uuidToString(t.AutopilotRunID) != "" {
 		return "autopilot"
+	}
+	if t.Context != nil {
+		var gc service.AgentGroupThreadContext
+		if json.Unmarshal(t.Context, &gc) == nil && gc.Type == service.AgentGroupThreadContextType {
+			return "agent_group"
+		}
+		var sc service.SubagentContext
+		if json.Unmarshal(t.Context, &sc) == nil && sc.Type == service.SubagentContextType {
+			return "subagent"
+		}
 	}
 	if uuidToString(t.IssueID) == "" {
 		return "quick_create"

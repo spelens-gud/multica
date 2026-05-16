@@ -81,3 +81,32 @@ export function DueDatePicker({
     </Popover>
   );
 }
+
+export function StartDatePicker({
+  startDate,
+  onUpdate,
+  trigger,
+  triggerRender,
+  align,
+  defaultOpen,
+}: {
+  startDate: string | null;
+  onUpdate: (updates: Partial<UpdateIssueRequest>) => void;
+  trigger?: React.ReactNode;
+  triggerRender?: React.ReactElement;
+  align?: "start" | "center" | "end";
+  defaultOpen?: boolean;
+}) {
+  return (
+    <DueDatePicker
+      dueDate={startDate}
+      onUpdate={(updates) =>
+        onUpdate({ start_date: updates.due_date ?? null })
+      }
+      trigger={trigger}
+      triggerRender={triggerRender}
+      align={align}
+      defaultOpen={defaultOpen}
+    />
+  );
+}

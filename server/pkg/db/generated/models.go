@@ -43,6 +43,130 @@ type Agent struct {
 	Model              pgtype.Text        `json:"model"`
 }
 
+type AgentDelegation struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	SourceGroupID      pgtype.UUID        `json:"source_group_id"`
+	TargetGroupID      pgtype.UUID        `json:"target_group_id"`
+	SourceThreadID     pgtype.UUID        `json:"source_thread_id"`
+	TargetThreadID     pgtype.UUID        `json:"target_thread_id"`
+	SourceSessionID    pgtype.UUID        `json:"source_session_id"`
+	TargetSessionID    pgtype.UUID        `json:"target_session_id"`
+	RequesterAgentID   pgtype.UUID        `json:"requester_agent_id"`
+	CoordinatorAgentID pgtype.UUID        `json:"coordinator_agent_id"`
+	Status             string             `json:"status"`
+	Prompt             string             `json:"prompt"`
+	Result             []byte             `json:"result"`
+	Metadata           []byte             `json:"metadata"`
+	Depth              int32              `json:"depth"`
+	TimeoutSeconds     int32              `json:"timeout_seconds"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	CompletedAt        pgtype.Timestamptz `json:"completed_at"`
+}
+
+type AgentGroup struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	AvatarUrl          pgtype.Text        `json:"avatar_url"`
+	CoordinatorAgentID pgtype.UUID        `json:"coordinator_agent_id"`
+	CoordinationMode   string             `json:"coordination_mode"`
+	DelegationPolicy   []byte             `json:"delegation_policy"`
+	MaxDepth           int32              `json:"max_depth"`
+	MaxParallel        int32              `json:"max_parallel"`
+	TimeoutSeconds     int32              `json:"timeout_seconds"`
+	Status             string             `json:"status"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	ArchivedAt         pgtype.Timestamptz `json:"archived_at"`
+	ArchivedBy         pgtype.UUID        `json:"archived_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AgentGroupLink struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	SourceGroupID pgtype.UUID        `json:"source_group_id"`
+	TargetGroupID pgtype.UUID        `json:"target_group_id"`
+	LinkType      string             `json:"link_type"`
+	Status        string             `json:"status"`
+	Metadata      []byte             `json:"metadata"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AgentGroupMember struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	GroupID      pgtype.UUID        `json:"group_id"`
+	AgentID      pgtype.UUID        `json:"agent_id"`
+	Role         string             `json:"role"`
+	Position     int32              `json:"position"`
+	Instructions string             `json:"instructions"`
+	Metadata     []byte             `json:"metadata"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AgentGroupMessage struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ThreadID      pgtype.UUID        `json:"thread_id"`
+	SourceType    string             `json:"source_type"`
+	SourceAgentID pgtype.UUID        `json:"source_agent_id"`
+	SourceGroupID pgtype.UUID        `json:"source_group_id"`
+	MessageType   string             `json:"message_type"`
+	Content       string             `json:"content"`
+	Payload       []byte             `json:"payload"`
+	Provenance    []byte             `json:"provenance"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type AgentGroupThread struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	GroupID         pgtype.UUID        `json:"group_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	ParentSessionID pgtype.UUID        `json:"parent_session_id"`
+	Title           string             `json:"title"`
+	Objective       string             `json:"objective"`
+	Status          string             `json:"status"`
+	Result          []byte             `json:"result"`
+	Metadata        []byte             `json:"metadata"`
+	CreatedByType   string             `json:"created_by_type"`
+	CreatedByID     pgtype.UUID        `json:"created_by_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+}
+
+type AgentProfileFile struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	FileName    string             `json:"file_name"`
+	Content     string             `json:"content"`
+	Metadata    []byte             `json:"metadata"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	UpdatedBy   pgtype.UUID        `json:"updated_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AgentProfileFileRevision struct {
+	ID            pgtype.UUID        `json:"id"`
+	ProfileFileID pgtype.UUID        `json:"profile_file_id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	AgentID       pgtype.UUID        `json:"agent_id"`
+	FileName      string             `json:"file_name"`
+	Content       string             `json:"content"`
+	Metadata      []byte             `json:"metadata"`
+	CreatedBy     pgtype.UUID        `json:"created_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type AgentRuntime struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -61,6 +185,44 @@ type AgentRuntime struct {
 	// IANA timezone (e.g. 'Asia/Shanghai'). Bucket boundary for per-day and per-hour token usage aggregation. Defaults to UTC for runtimes that existed before MUL-1950; the daemon registration / web UI overwrites this with an operator-detected value going forward.
 	Timezone   string `json:"timezone"`
 	Visibility string `json:"visibility"`
+}
+
+type AgentSession struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	AgentID           pgtype.UUID        `json:"agent_id"`
+	ParentSessionID   pgtype.UUID        `json:"parent_session_id"`
+	SessionKey        string             `json:"session_key"`
+	Kind              string             `json:"kind"`
+	Status            string             `json:"status"`
+	IssueID           pgtype.UUID        `json:"issue_id"`
+	ChatSessionID     pgtype.UUID        `json:"chat_session_id"`
+	TaskID            pgtype.UUID        `json:"task_id"`
+	RuntimeID         pgtype.UUID        `json:"runtime_id"`
+	ExternalSessionID pgtype.Text        `json:"external_session_id"`
+	WorkDir           pgtype.Text        `json:"work_dir"`
+	RoutingContext    []byte             `json:"routing_context"`
+	Metadata          []byte             `json:"metadata"`
+	LastActiveAt      pgtype.Timestamptz `json:"last_active_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AgentSessionMessage struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	SourceSessionID pgtype.UUID        `json:"source_session_id"`
+	TargetSessionID pgtype.UUID        `json:"target_session_id"`
+	SourceAgentID   pgtype.UUID        `json:"source_agent_id"`
+	TargetAgentID   pgtype.UUID        `json:"target_agent_id"`
+	MessageType     string             `json:"message_type"`
+	Content         string             `json:"content"`
+	Payload         []byte             `json:"payload"`
+	Provenance      []byte             `json:"provenance"`
+	Status          string             `json:"status"`
+	IdempotencyKey  pgtype.Text        `json:"idempotency_key"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
 }
 
 type AgentSkill struct {
@@ -95,6 +257,19 @@ type AgentTaskQueue struct {
 	TriggerSummary    pgtype.Text        `json:"trigger_summary"`
 	ForceFreshSession bool               `json:"force_fresh_session"`
 	IsLeaderTask      bool               `json:"is_leader_task"`
+}
+
+type AgentWorkspace struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	AgentID            pgtype.UUID        `json:"agent_id"`
+	Status             string             `json:"status"`
+	DesiredState       []byte             `json:"desired_state"`
+	MaterializedState  []byte             `json:"materialized_state"`
+	LastMaterializedAt pgtype.Timestamptz `json:"last_materialized_at"`
+	LastError          pgtype.Text        `json:"last_error"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Attachment struct {
@@ -172,18 +347,20 @@ type ChatMessage struct {
 }
 
 type ChatSession struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	AgentID     pgtype.UUID        `json:"agent_id"`
-	CreatorID   pgtype.UUID        `json:"creator_id"`
-	Title       string             `json:"title"`
-	SessionID   pgtype.Text        `json:"session_id"`
-	WorkDir     pgtype.Text        `json:"work_dir"`
-	Status      string             `json:"status"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	UnreadSince pgtype.Timestamptz `json:"unread_since"`
-	RuntimeID   pgtype.UUID        `json:"runtime_id"`
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	AgentID      pgtype.UUID        `json:"agent_id"`
+	CreatorID    pgtype.UUID        `json:"creator_id"`
+	Title        string             `json:"title"`
+	SessionID    pgtype.Text        `json:"session_id"`
+	WorkDir      pgtype.Text        `json:"work_dir"`
+	Status       string             `json:"status"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	UnreadSince  pgtype.Timestamptz `json:"unread_since"`
+	RuntimeID    pgtype.UUID        `json:"runtime_id"`
+	TargetType   string             `json:"target_type"`
+	AgentGroupID pgtype.UUID        `json:"agent_group_id"`
 }
 
 type Comment struct {
@@ -315,6 +492,7 @@ type Issue struct {
 	OriginType         pgtype.Text        `json:"origin_type"`
 	OriginID           pgtype.UUID        `json:"origin_id"`
 	FirstExecutedAt    pgtype.Timestamptz `json:"first_executed_at"`
+	StartDate          pgtype.Timestamptz `json:"start_date"`
 }
 
 type IssueDependency struct {

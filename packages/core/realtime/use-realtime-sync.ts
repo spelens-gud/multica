@@ -15,6 +15,7 @@ import { pinKeys } from "../pins/queries";
 import { autopilotKeys } from "../autopilots/queries";
 import { runtimeKeys } from "../runtimes/queries";
 import {
+  agentGroupKeys,
   agentTaskSnapshotKeys,
   agentActivityKeys,
   agentRunCountsKeys,
@@ -178,6 +179,10 @@ export function useRealtimeSync(
       agent: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
+      },
+      agent_group: () => {
+        const wsId = getCurrentWsId();
+        if (wsId) qc.invalidateQueries({ queryKey: agentGroupKeys.all(wsId) });
       },
       member: () => {
         const wsId = getCurrentWsId();
@@ -627,6 +632,18 @@ export function useRealtimeSync(
       const id = getCurrentWsId();
       if (id) qc.invalidateQueries({ queryKey: chatKeys.sessions(id) });
     };
+    const invalidateAgentGroupRuntime = (payload?: { group_id?: string; group_thread_id?: string }) => {
+      const id = getCurrentWsId();
+      if (!id || (!payload?.group_id && !payload?.group_thread_id)) return;
+      qc.invalidateQueries({ queryKey: agentGroupKeys.threads(id) });
+      if (payload.group_id) {
+        qc.invalidateQueries({ queryKey: agentGroupKeys.threads(id, payload.group_id) });
+      }
+      if (payload.group_thread_id) {
+        qc.invalidateQueries({ queryKey: agentGroupKeys.messages(id, payload.group_thread_id) });
+        qc.invalidateQueries({ queryKey: agentGroupKeys.delegations(id, payload.group_thread_id) });
+      }
+    };
 
     const unsubChatMessage = ws.on("chat:message", (p) => {
       const payload = p as { chat_session_id: string };
@@ -673,6 +690,7 @@ export function useRealtimeSync(
     // when reconnect replays the event for an already-running task).
     const unsubTaskQueued = ws.on("task:queued", (p) => {
       const payload = p as TaskQueuedPayload;
+      invalidateAgentGroupRuntime(payload);
       if (!payload.chat_session_id) return;
       qc.setQueryData<ChatPendingTask>(
         chatKeys.pendingTask(payload.chat_session_id),
@@ -693,6 +711,7 @@ export function useRealtimeSync(
     // taskMessages → "Thinking · Ns".
     const unsubTaskDispatch = ws.on("task:dispatch", (p) => {
       const payload = p as TaskDispatchPayload;
+      invalidateAgentGroupRuntime(payload);
       if (!payload.chat_session_id) return;
       qc.setQueryData<ChatPendingTask>(
         chatKeys.pendingTask(payload.chat_session_id),
@@ -710,6 +729,7 @@ export function useRealtimeSync(
     //      forever in the second-tab scenario.
     const unsubTaskCancelled = ws.on("task:cancelled", (p) => {
       const payload = p as TaskCancelledPayload;
+      invalidateAgentGroupRuntime(payload);
       if (!payload.chat_session_id) return;
       chatWsLogger.info("task:cancelled (global, chat)", {
         task_id: payload.task_id,
@@ -721,6 +741,7 @@ export function useRealtimeSync(
 
     const unsubTaskCompleted = ws.on("task:completed", (p) => {
       const payload = p as TaskCompletedPayload;
+      invalidateAgentGroupRuntime(payload);
       if (!payload.chat_session_id) return; // issue tasks handled elsewhere
       chatWsLogger.info("task:completed (global, chat)", {
         task_id: payload.task_id,
@@ -737,6 +758,7 @@ export function useRealtimeSync(
 
     const unsubTaskFailed = ws.on("task:failed", (p) => {
       const payload = p as TaskFailedPayload;
+      invalidateAgentGroupRuntime(payload);
       if (!payload.chat_session_id) return;
       chatWsLogger.warn("task:failed (global, chat)", {
         task_id: payload.task_id,

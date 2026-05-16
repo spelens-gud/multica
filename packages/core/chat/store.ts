@@ -1,11 +1,16 @@
 import { create } from "zustand";
 import type { StorageAdapter } from "../types";
-import { getCurrentSlug, registerForWorkspaceRehydration } from "../platform/workspace-storage";
+import {
+  getCurrentSlug,
+  registerForWorkspaceRehydration,
+} from "../platform/workspace-storage";
 import { createLogger } from "../logger";
 
 const logger = createLogger("chat.store");
 
 const AGENT_STORAGE_KEY = "multica:chat:selectedAgentId";
+const GROUP_STORAGE_KEY = "multica:chat:selectedGroupId";
+const TARGET_TYPE_STORAGE_KEY = "multica:chat:selectedTargetType";
 const SESSION_STORAGE_KEY = "multica:chat:activeSessionId";
 /** Drafts are stored as one JSON blob per workspace: { [sessionId]: text }. */
 const DRAFTS_KEY = "multica:chat:drafts";
@@ -25,7 +30,10 @@ const FOCUS_MODE_KEY = "multica:chat:focusMode";
  */
 const OPEN_KEY = "multica:chat:isOpen";
 
-function readDrafts(storage: StorageAdapter, key: string): Record<string, string> {
+function readDrafts(
+  storage: StorageAdapter,
+  key: string,
+): Record<string, string> {
   const raw = storage.getItem(key);
   if (!raw) return {};
   try {
@@ -36,7 +44,11 @@ function readDrafts(storage: StorageAdapter, key: string): Record<string, string
   }
 }
 
-function writeDrafts(storage: StorageAdapter, key: string, drafts: Record<string, string>) {
+function writeDrafts(
+  storage: StorageAdapter,
+  key: string,
+  drafts: Record<string, string>,
+) {
   // Prune empty entries so the blob doesn't grow unbounded.
   const pruned: Record<string, string> = {};
   for (const [k, v] of Object.entries(drafts)) {
@@ -87,6 +99,9 @@ export interface ChatState {
   isOpen: boolean;
   activeSessionId: string | null;
   selectedAgentId: string | null;
+  selectedGroupId: string | null;
+  selectedTargetType: "agent" | "agent_group";
+  showHistory: boolean;
   /** Drafts per session: sessionId (or DRAFT_NEW_SESSION) → markdown text. */
   inputDrafts: Record<string, string>;
   /**
@@ -103,6 +118,9 @@ export interface ChatState {
   toggle: () => void;
   setActiveSession: (id: string | null) => void;
   setSelectedAgentId: (id: string) => void;
+  setSelectedGroupId: (id: string) => void;
+  setSelectedTargetType: (type: "agent" | "agent_group") => void;
+  setShowHistory: (show: boolean) => void;
   /** sessionId accepts a real session UUID or DRAFT_NEW_SESSION. */
   setInputDraft: (sessionId: string, draft: string) => void;
   clearInputDraft: (sessionId: string) => void;
@@ -134,6 +152,12 @@ export function createChatStore(options: ChatStoreOptions) {
     isOpen: initialIsOpen,
     activeSessionId: storage.getItem(wsKey(SESSION_STORAGE_KEY)),
     selectedAgentId: storage.getItem(wsKey(AGENT_STORAGE_KEY)),
+    selectedGroupId: storage.getItem(wsKey(GROUP_STORAGE_KEY)),
+    selectedTargetType:
+      storage.getItem(wsKey(TARGET_TYPE_STORAGE_KEY)) === "agent_group"
+        ? "agent_group"
+        : "agent",
+    showHistory: false,
     inputDrafts: readDrafts(storage, wsKey(DRAFTS_KEY)),
     focusMode: storage.getItem(FOCUS_MODE_KEY) === "true",
     chatWidth: Number(storage.getItem(CHAT_WIDTH_KEY)) || CHAT_DEFAULT_W,
@@ -160,9 +184,32 @@ export function createChatStore(options: ChatStoreOptions) {
       set({ activeSessionId: id });
     },
     setSelectedAgentId: (id) => {
-      logger.info("setSelectedAgentId", { from: get().selectedAgentId, to: id });
+      logger.info("setSelectedAgentId", {
+        from: get().selectedAgentId,
+        to: id,
+      });
       storage.setItem(wsKey(AGENT_STORAGE_KEY), id);
       set({ selectedAgentId: id });
+    },
+    setSelectedGroupId: (id) => {
+      logger.info("setSelectedGroupId", {
+        from: get().selectedGroupId,
+        to: id,
+      });
+      storage.setItem(wsKey(GROUP_STORAGE_KEY), id);
+      set({ selectedGroupId: id });
+    },
+    setSelectedTargetType: (type) => {
+      logger.info("setSelectedTargetType", {
+        from: get().selectedTargetType,
+        to: type,
+      });
+      storage.setItem(wsKey(TARGET_TYPE_STORAGE_KEY), type);
+      set({ selectedTargetType: type });
+    },
+    setShowHistory: (show) => {
+      logger.debug("setShowHistory", { to: show });
+      set({ showHistory: show });
     },
     setInputDraft: (sessionId, draft) => {
       // Debug level — onUpdate fires on every keystroke.
@@ -211,17 +258,26 @@ export function createChatStore(options: ChatStoreOptions) {
   registerForWorkspaceRehydration(() => {
     const nextSession = storage.getItem(wsKey(SESSION_STORAGE_KEY));
     const nextAgent = storage.getItem(wsKey(AGENT_STORAGE_KEY));
+    const nextGroup = storage.getItem(wsKey(GROUP_STORAGE_KEY));
+    const nextTargetType =
+      storage.getItem(wsKey(TARGET_TYPE_STORAGE_KEY)) === "agent_group"
+        ? "agent_group"
+        : "agent";
     const nextDrafts = readDrafts(storage, wsKey(DRAFTS_KEY));
     logger.info("workspace rehydration", {
       prevSession: store.getState().activeSessionId,
       nextSession,
       prevAgent: store.getState().selectedAgentId,
       nextAgent,
+      prevGroup: store.getState().selectedGroupId,
+      nextGroup,
       draftCount: Object.keys(nextDrafts).length,
     });
     store.setState({
       activeSessionId: nextSession,
       selectedAgentId: nextAgent,
+      selectedGroupId: nextGroup,
+      selectedTargetType: nextTargetType,
       inputDrafts: nextDrafts,
     });
   });

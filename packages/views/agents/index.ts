@@ -1,1 +1,1 @@
-export { AgentsPage, AgentDetailPage } from "./components";
+export { AgentsPage, AgentDetailPage, TeamRuntimePage } from "./components";

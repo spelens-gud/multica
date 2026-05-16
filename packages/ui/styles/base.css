@@ -218,6 +218,7 @@
   *::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
   body {
     @apply bg-background text-foreground;
+    font-size: var(--appearance-ui-font-size, 14px);
   }
   html {
     @apply font-sans;
@@ -225,6 +226,47 @@
      * Native CSS text-autospace (Chrome 119+, Electron recent versions).
      * Progressive enhancement: browsers that don't support it simply ignore the rule. */
     text-autospace: ideograph-alpha ideograph-numeric;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-size: var(--appearance-code-font-size, 13px);
+  }
+
+  html[data-font-smoothing="true"] {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html[data-pointer-cursors="false"] .cursor-pointer {
+    cursor: default !important;
+  }
+
+  html[data-translucent-sidebar="true"] [data-slot="sidebar"],
+  html[data-translucent-sidebar="true"] [data-slot="sidebar-container"] {
+    backdrop-filter: blur(18px);
+  }
+
+  html[data-reduce-motion="on"] *,
+  html[data-reduce-motion="on"] *::before,
+  html[data-reduce-motion="on"] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html[data-reduce-motion="system"] *,
+    html[data-reduce-motion="system"] *::before,
+    html[data-reduce-motion="system"] *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.001ms !important;
+    }
   }
 
   @media (max-width: 767px), (pointer: coarse) {

@@ -217,6 +217,12 @@ func renderIssueContext(provider string, ctx TaskContextForEnv) string {
 	if ctx.AutopilotRunID != "" {
 		return renderAutopilotContext(ctx)
 	}
+	if ctx.GroupPrompt != "" {
+		return renderGroupThreadContext(ctx)
+	}
+	if ctx.SubagentPrompt != "" {
+		return renderSubagentContext(ctx)
+	}
 	if ctx.QuickCreatePrompt != "" {
 		return renderQuickCreateContext(ctx)
 	}
@@ -245,6 +251,62 @@ func renderIssueContext(provider string, ctx TaskContextForEnv) string {
 		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+func renderGroupThreadContext(ctx TaskContextForEnv) string {
+	var b strings.Builder
+	b.WriteString("# Agent Group Thread\n\n")
+	if ctx.GroupID != "" {
+		fmt.Fprintf(&b, "**Agent group ID:** %s\n\n", ctx.GroupID)
+	}
+	if ctx.GroupThreadID != "" {
+		fmt.Fprintf(&b, "**Group thread ID:** %s\n\n", ctx.GroupThreadID)
+	}
+	if ctx.IssueID != "" {
+		fmt.Fprintf(&b, "**Related issue ID:** %s\n\n", ctx.IssueID)
+	}
+	if ctx.GroupTimeoutSeconds > 0 {
+		fmt.Fprintf(&b, "**Timeout:** %d seconds\n\n", ctx.GroupTimeoutSeconds)
+	}
+	b.WriteString("## Coordinator objective\n\n")
+	b.WriteString(ctx.GroupPrompt)
+	b.WriteString("\n\n")
+	if len(ctx.AgentSkills) > 0 {
+		b.WriteString("## Agent Skills\n\n")
+		for _, skill := range ctx.AgentSkills {
+			fmt.Fprintf(&b, "- **%s**\n", skill.Name)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func renderSubagentContext(ctx TaskContextForEnv) string {
+	var b strings.Builder
+	b.WriteString("# Delegated Subagent Task\n\n")
+	if ctx.SourceAgentID != "" {
+		fmt.Fprintf(&b, "**Source agent ID:** %s\n\n", ctx.SourceAgentID)
+	}
+	if ctx.SourceSessionID != "" {
+		fmt.Fprintf(&b, "**Source session ID:** %s\n\n", ctx.SourceSessionID)
+	}
+	if ctx.IssueID != "" {
+		fmt.Fprintf(&b, "**Related issue ID:** %s\n\n", ctx.IssueID)
+	}
+	if ctx.SubagentTimeoutSeconds > 0 {
+		fmt.Fprintf(&b, "**Timeout:** %d seconds\n\n", ctx.SubagentTimeoutSeconds)
+	}
+	b.WriteString("## Delegated prompt\n\n")
+	b.WriteString(ctx.SubagentPrompt)
+	b.WriteString("\n\n")
+	if len(ctx.AgentSkills) > 0 {
+		b.WriteString("## Agent Skills\n\n")
+		for _, skill := range ctx.AgentSkills {
+			fmt.Fprintf(&b, "- **%s**\n", skill.Name)
+		}
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 

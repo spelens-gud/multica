@@ -222,6 +222,8 @@ export interface TaskQueuedPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  group_id?: string;
+  group_thread_id?: string;
   status: string;
 }
 
@@ -231,6 +233,8 @@ export interface TaskDispatchPayload {
   issue_id: string;
   runtime_id: string;
   chat_session_id?: string;
+  group_id?: string;
+  group_thread_id?: string;
 }
 
 export interface TaskCompletedPayload {
@@ -238,6 +242,8 @@ export interface TaskCompletedPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  group_id?: string;
+  group_thread_id?: string;
   status: string;
 }
 
@@ -246,6 +252,8 @@ export interface TaskFailedPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  group_id?: string;
+  group_thread_id?: string;
   status: string;
 }
 
@@ -254,6 +262,8 @@ export interface TaskCancelledPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  group_id?: string;
+  group_thread_id?: string;
   status: string;
 }
 

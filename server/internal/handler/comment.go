@@ -296,8 +296,10 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Trigger @mentioned agents: parse agent mentions and enqueue tasks for each.
+	// Trigger @mentioned agents/groups: parse mentions and enqueue tasks for each.
 	// Pass parentComment so that replies inherit mentions from the thread root.
 	h.enqueueMentionedAgentTasks(r.Context(), issue, comment, parentComment, authorType, authorID)
+	h.enqueueMentionedAgentGroupTasks(r.Context(), issue, comment, parentComment, authorType, authorID)
 
 	writeJSON(w, http.StatusCreated, resp)
 }
@@ -524,6 +526,91 @@ func (h *Handler) enqueueMentionedAgentTasks(ctx context.Context, issue db.Issue
 			slog.Warn("enqueue mention agent task failed", "issue_id", uuidToString(issue.ID), "agent_id", m.ID, "error", err)
 		}
 	}
+}
+
+func (h *Handler) enqueueMentionedAgentGroupTasks(ctx context.Context, issue db.Issue, comment db.Comment, parentComment *db.Comment, authorType, authorID string) {
+	mentions := util.ParseMentions(comment.Content)
+	if shouldInheritParentMentions(parentComment, mentions, authorType) {
+		mentions = util.ParseMentions(parentComment.Content)
+	}
+	for _, m := range mentions {
+		if m.Type != "agent_group" {
+			continue
+		}
+		groupUUID := parseUUID(m.ID)
+		group, err := h.Queries.GetAgentGroupInWorkspace(ctx, db.GetAgentGroupInWorkspaceParams{
+			ID:          groupUUID,
+			WorkspaceID: issue.WorkspaceID,
+		})
+		if err != nil || group.Status == "archived" {
+			continue
+		}
+		coordinator, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{
+			ID:          group.CoordinatorAgentID,
+			WorkspaceID: issue.WorkspaceID,
+		})
+		if err != nil || coordinator.ArchivedAt.Valid || !coordinator.RuntimeID.Valid {
+			continue
+		}
+		if authorType == "agent" && authorID == uuidToString(group.CoordinatorAgentID) {
+			continue
+		}
+		hasPending, err := h.Queries.HasPendingTaskForIssueAndAgent(ctx, db.HasPendingTaskForIssueAndAgentParams{
+			IssueID: issue.ID,
+			AgentID: group.CoordinatorAgentID,
+		})
+		if err != nil || hasPending {
+			continue
+		}
+		prompt := comment.Content
+		thread, err := h.Queries.CreateAgentGroupThread(ctx, db.CreateAgentGroupThreadParams{
+			WorkspaceID:   issue.WorkspaceID,
+			GroupID:       group.ID,
+			IssueID:       issue.ID,
+			Title:         pgtype.Text{String: "Issue mention: " + truncateStringForTitle(prompt, 100), Valid: true},
+			Objective:     pgtype.Text{String: prompt, Valid: true},
+			Status:        pgtype.Text{String: "running", Valid: true},
+			CreatedByType: pgtype.Text{String: authorType, Valid: true},
+			CreatedByID:   parseUUID(authorID),
+		})
+		if err != nil {
+			slog.Warn("create mentioned agent group thread failed", "issue_id", uuidToString(issue.ID), "group_id", m.ID, "error", err)
+			continue
+		}
+		task, err := h.TaskService.EnqueueAgentGroupThreadTask(ctx, group, thread, prompt, 0, 0)
+		if err != nil {
+			slog.Warn("enqueue mention agent group task failed", "issue_id", uuidToString(issue.ID), "group_id", m.ID, "error", err)
+			continue
+		}
+		taskID := uuidToString(task.ID)
+		if updated, err := h.Queries.UpdateAgentGroupThread(ctx, db.UpdateAgentGroupThreadParams{
+			ID:          thread.ID,
+			WorkspaceID: thread.WorkspaceID,
+			Metadata:    mergeJSONFields(thread.Metadata, map[string]string{"task_id": taskID}),
+		}); err == nil {
+			thread = updated
+		}
+		if _, err := h.Queries.CreateAgentGroupMessage(ctx, db.CreateAgentGroupMessageParams{
+			WorkspaceID:   issue.WorkspaceID,
+			ThreadID:      thread.ID,
+			SourceType:    pgtype.Text{String: authorType, Valid: true},
+			SourceGroupID: group.ID,
+			MessageType:   pgtype.Text{String: "request", Valid: true},
+			Content:       prompt,
+			Payload:       mergeJSONFields(nil, map[string]string{"task_id": taskID}),
+			Provenance:    mergeJSONFields(nil, map[string]string{"source": "issue_agent_group_mention", "task_id": taskID}),
+		}); err != nil {
+			slog.Warn("create mentioned agent group message failed", "issue_id", uuidToString(issue.ID), "group_id", m.ID, "error", err)
+		}
+	}
+}
+
+func truncateStringForTitle(s string, maxRunes int) string {
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	return string(rs[:maxRunes]) + "..."
 }
 
 func (h *Handler) UpdateComment(w http.ResponseWriter, r *http.Request) {

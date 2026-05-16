@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, type ComponentProps } from "react";
 import {
   Bot,
   ChevronRight,
@@ -19,6 +19,7 @@ import {
   Filter,
 } from "lucide-react";
 import { cn } from "@multica/ui/lib/utils";
+import { CodeBlock, CodeBlockCopyButton } from "@multica/ui/components/ai/code-block";
 import { Dialog, DialogContent, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import {
@@ -662,41 +663,61 @@ const TranscriptEventRow = ({
 
 // ─── Event detail content ───────────────────────────────────────────────────
 
+type CodeBlockLanguage = ComponentProps<typeof CodeBlock>["language"];
+
+function TranscriptCodeBlock({
+  code,
+  language = "text" as CodeBlockLanguage,
+  destructive,
+}: {
+  code: string;
+  language?: CodeBlockLanguage;
+  destructive?: boolean;
+}) {
+  return (
+    <CodeBlock
+      code={code}
+      language={language}
+      className={cn(
+        "border-0 bg-transparent text-[11px] [&>div>div]:max-h-60 [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:p-3 [&_pre]:text-[11px] [&_code]:text-[11px]",
+        destructive && "text-destructive",
+      )}
+    >
+      <CodeBlockCopyButton className="size-7 opacity-0 transition-opacity group-hover:opacity-100" />
+    </CodeBlock>
+  );
+}
+
 function EventDetailContent({ item }: { item: TimelineItem }) {
   switch (item.type) {
     case "tool_use":
       return (
-        <pre className="max-h-60 overflow-auto p-3 text-[11px] text-muted-foreground whitespace-pre-wrap break-all">
-          {item.input ? redactSecrets(JSON.stringify(item.input, null, 2)) : ""}
-        </pre>
+        <TranscriptCodeBlock
+          code={item.input ? redactSecrets(JSON.stringify(item.input, null, 2)) : ""}
+          language={"json" as CodeBlockLanguage}
+        />
       );
     case "tool_result":
       return (
-        <pre className="max-h-60 overflow-auto p-3 text-[11px] text-muted-foreground whitespace-pre-wrap break-all">
-          {item.output
+        <TranscriptCodeBlock
+          code={item.output
             ? item.output.length > 4000
               ? redactSecrets(item.output.slice(0, 4000)) + "\n... (truncated)"
               : redactSecrets(item.output)
             : ""}
-        </pre>
+        />
       );
     case "thinking":
       return (
-        <pre className="max-h-60 overflow-auto p-3 text-[11px] text-muted-foreground whitespace-pre-wrap break-words">
-          {item.content ?? ""}
-        </pre>
+        <TranscriptCodeBlock code={item.content ?? ""} />
       );
     case "text":
       return (
-        <pre className="max-h-60 overflow-auto p-3 text-[11px] text-muted-foreground whitespace-pre-wrap break-words">
-          {item.content ?? ""}
-        </pre>
+        <TranscriptCodeBlock code={item.content ?? ""} />
       );
     case "error":
       return (
-        <pre className="max-h-60 overflow-auto p-3 text-[11px] text-destructive whitespace-pre-wrap break-words">
-          {item.content ?? ""}
-        </pre>
+        <TranscriptCodeBlock code={item.content ?? ""} destructive />
       );
     default:
       return null;

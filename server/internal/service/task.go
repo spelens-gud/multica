@@ -518,6 +518,39 @@ type QuickCreateContext struct {
 // QuickCreateContextType marks a task as a quick-create job.
 const QuickCreateContextType = "quick_create"
 
+// SubagentContext is the JSON payload stored on a task spawned by one agent
+// for another agent. It is deliberately separate from issue/comment triggers:
+// there may be no issue, and the prompt is the delegation contract itself.
+type SubagentContext struct {
+	Type            string `json:"type"`
+	Prompt          string `json:"prompt"`
+	WorkspaceID     string `json:"workspace_id"`
+	SourceAgentID   string `json:"source_agent_id"`
+	SourceSessionID string `json:"source_session_id"`
+	ParentTaskID    string `json:"parent_task_id,omitempty"`
+	IssueID         string `json:"issue_id,omitempty"`
+	TimeoutSeconds  int32  `json:"timeout_seconds,omitempty"`
+}
+
+// SubagentContextType marks a task as a delegated subagent job.
+const SubagentContextType = "subagent"
+
+// AgentGroupThreadContext is the JSON payload stored on a coordinator task
+// created by the Agent Group / Team runtime.
+type AgentGroupThreadContext struct {
+	Type           string `json:"type"`
+	Prompt         string `json:"prompt"`
+	WorkspaceID    string `json:"workspace_id"`
+	GroupID        string `json:"group_id"`
+	GroupThreadID  string `json:"group_thread_id"`
+	IssueID        string `json:"issue_id,omitempty"`
+	Depth          int32  `json:"depth,omitempty"`
+	TimeoutSeconds int32  `json:"timeout_seconds,omitempty"`
+}
+
+// AgentGroupThreadContextType marks a task as a group coordinator job.
+const AgentGroupThreadContextType = "agent_group_thread"
+
 // EnqueueQuickCreateTask creates a queued task that has no issue / chat /
 // autopilot link — the user's natural-language prompt is stored in the
 // task's context JSONB and the agent is expected to translate it into a
@@ -589,13 +622,198 @@ func (s *TaskService) EnqueueQuickCreateTask(ctx context.Context, workspaceID, r
 	return task, nil
 }
 
+// EnqueueSubagentTask creates a queued task for a target agent on behalf of
+// an existing source agent session. The platform records the parent task when
+// available so retry/trace views can preserve lineage.
+func (s *TaskService) EnqueueSubagentTask(ctx context.Context, workspaceID, targetAgentID, sourceAgentID, sourceSessionID, parentTaskID, issueID pgtype.UUID, prompt string, priority int32, timeoutSeconds int32) (db.AgentTaskQueue, error) {
+	agent, err := s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: targetAgentID, WorkspaceID: workspaceID})
+	if err != nil {
+		return db.AgentTaskQueue{}, fmt.Errorf("load target agent: %w", err)
+	}
+	if agent.ArchivedAt.Valid {
+		return db.AgentTaskQueue{}, fmt.Errorf("target agent is archived")
+	}
+	if !agent.RuntimeID.Valid {
+		return db.AgentTaskQueue{}, fmt.Errorf("target agent has no runtime")
+	}
+	if priority == 0 {
+		priority = priorityToInt("medium")
+	}
+
+	payload := SubagentContext{
+		Type:            SubagentContextType,
+		Prompt:          prompt,
+		WorkspaceID:     util.UUIDToString(workspaceID),
+		SourceAgentID:   util.UUIDToString(sourceAgentID),
+		SourceSessionID: util.UUIDToString(sourceSessionID),
+		ParentTaskID:    util.UUIDToString(parentTaskID),
+		IssueID:         util.UUIDToString(issueID),
+		TimeoutSeconds:  timeoutSeconds,
+	}
+	contextJSON, err := json.Marshal(payload)
+	if err != nil {
+		return db.AgentTaskQueue{}, fmt.Errorf("marshal subagent context: %w", err)
+	}
+
+	task, err := s.Queries.CreateSubagentTask(ctx, db.CreateSubagentTaskParams{
+		AgentID:      targetAgentID,
+		RuntimeID:    agent.RuntimeID,
+		Priority:     priority,
+		Context:      contextJSON,
+		IssueID:      issueID,
+		ParentTaskID: parentTaskID,
+	})
+	if err != nil {
+		return db.AgentTaskQueue{}, fmt.Errorf("create subagent task: %w", err)
+	}
+
+	slog.Info("subagent task enqueued",
+		"task_id", util.UUIDToString(task.ID),
+		"target_agent_id", util.UUIDToString(targetAgentID),
+		"source_agent_id", util.UUIDToString(sourceAgentID),
+		"source_session_id", util.UUIDToString(sourceSessionID),
+		"workspace_id", util.UUIDToString(workspaceID),
+	)
+	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
+	s.notifyTaskAvailable(task)
+	return task, nil
+}
+
+// EnqueueAgentGroupThreadTask creates a queued runtime task for a group
+// thread. The coordinator remains the group owner, but prompt routing can
+// select a better-matched member agent while the task context and session kind
+// keep it separate from direct issue/subagent work.
+func (s *TaskService) EnqueueAgentGroupThreadTask(ctx context.Context, group db.AgentGroup, thread db.AgentGroupThread, prompt string, priority int32, depth int32, timeoutOverride ...int32) (db.AgentTaskQueue, error) {
+	if group.Status == "archived" {
+		return db.AgentTaskQueue{}, fmt.Errorf("agent group is archived")
+	}
+	agent, err := s.selectAgentForGroupThread(ctx, group, prompt)
+	if err != nil {
+		return db.AgentTaskQueue{}, err
+	}
+	if agent.ArchivedAt.Valid {
+		return db.AgentTaskQueue{}, fmt.Errorf("selected group agent is archived")
+	}
+	if !agent.RuntimeID.Valid {
+		return db.AgentTaskQueue{}, fmt.Errorf("selected group agent has no runtime")
+	}
+	if priority == 0 {
+		priority = priorityToInt("medium")
+	}
+
+	timeoutSeconds := group.TimeoutSeconds
+	if len(timeoutOverride) > 0 && timeoutOverride[0] > 0 {
+		timeoutSeconds = timeoutOverride[0]
+	}
+
+	payload := AgentGroupThreadContext{
+		Type:           AgentGroupThreadContextType,
+		Prompt:         prompt,
+		WorkspaceID:    util.UUIDToString(group.WorkspaceID),
+		GroupID:        util.UUIDToString(group.ID),
+		GroupThreadID:  util.UUIDToString(thread.ID),
+		IssueID:        util.UUIDToString(thread.IssueID),
+		Depth:          depth,
+		TimeoutSeconds: timeoutSeconds,
+	}
+	contextJSON, err := json.Marshal(payload)
+	if err != nil {
+		return db.AgentTaskQueue{}, fmt.Errorf("marshal group thread context: %w", err)
+	}
+
+	task, err := s.Queries.CreateContextAgentTask(ctx, db.CreateContextAgentTaskParams{
+		AgentID:   agent.ID,
+		RuntimeID: agent.RuntimeID,
+		Priority:  priority,
+		Context:   contextJSON,
+		IssueID:   thread.IssueID,
+	})
+	if err != nil {
+		return db.AgentTaskQueue{}, fmt.Errorf("create group thread task: %w", err)
+	}
+
+	slog.Info("agent group thread task enqueued",
+		"task_id", util.UUIDToString(task.ID),
+		"group_id", util.UUIDToString(group.ID),
+		"group_thread_id", util.UUIDToString(thread.ID),
+		"coordinator_agent_id", util.UUIDToString(group.CoordinatorAgentID),
+		"selected_agent_id", util.UUIDToString(agent.ID),
+	)
+	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
+	s.notifyTaskAvailable(task)
+	return task, nil
+}
+
 // EnqueueChatTask creates a queued task for a chat session.
 // Unlike issue tasks, chat tasks have no issue_id.
 func (s *TaskService) EnqueueChatTask(ctx context.Context, chatSession db.ChatSession) (db.AgentTaskQueue, error) {
-	agent, err := s.Queries.GetAgent(ctx, chatSession.AgentID)
-	if err != nil {
-		slog.Error("chat task enqueue failed", "chat_session_id", util.UUIDToString(chatSession.ID), "error", err)
-		return db.AgentTaskQueue{}, fmt.Errorf("load agent: %w", err)
+	agentID := chatSession.AgentID
+	var agent db.Agent
+	var contextJSON []byte
+	var groupChatThread db.AgentGroupThread
+	var groupChatPrompt string
+	hasGroupChatThread := false
+	if chatSession.TargetType == "agent_group" && chatSession.AgentGroupID.Valid {
+		group, err := s.Queries.GetAgentGroupInWorkspace(ctx, db.GetAgentGroupInWorkspaceParams{
+			ID:          chatSession.AgentGroupID,
+			WorkspaceID: chatSession.WorkspaceID,
+		})
+		if err != nil {
+			return db.AgentTaskQueue{}, fmt.Errorf("load agent group: %w", err)
+		}
+		if group.Status == "archived" {
+			return db.AgentTaskQueue{}, fmt.Errorf("agent group is archived")
+		}
+		prompt := "Handle the latest user message in this group chat. Discuss internally, delegate to linked groups when useful, and return the final answer to the chat."
+		if msgs, err := s.Queries.ListChatMessages(ctx, chatSession.ID); err == nil && len(msgs) > 0 {
+			for i := len(msgs) - 1; i >= 0; i-- {
+				if msgs[i].Role == "user" {
+					prompt = msgs[i].Content
+					break
+				}
+			}
+		}
+		title := truncateForSummary(prompt, 120)
+		thread, err := s.Queries.CreateAgentGroupThread(ctx, db.CreateAgentGroupThreadParams{
+			WorkspaceID:   chatSession.WorkspaceID,
+			GroupID:       chatSession.AgentGroupID,
+			Title:         pgtype.Text{String: title, Valid: true},
+			Objective:     pgtype.Text{String: prompt, Valid: true},
+			Status:        pgtype.Text{String: "running", Valid: true},
+			Metadata:      mergeJSONFields(nil, map[string]string{"chat_session_id": util.UUIDToString(chatSession.ID)}),
+			CreatedByType: pgtype.Text{String: "member", Valid: true},
+			CreatedByID:   chatSession.CreatorID,
+		})
+		if err != nil {
+			return db.AgentTaskQueue{}, fmt.Errorf("create group chat thread: %w", err)
+		}
+		payload := AgentGroupThreadContext{
+			Type:           AgentGroupThreadContextType,
+			Prompt:         prompt,
+			WorkspaceID:    util.UUIDToString(chatSession.WorkspaceID),
+			GroupID:        util.UUIDToString(group.ID),
+			GroupThreadID:  util.UUIDToString(thread.ID),
+			TimeoutSeconds: group.TimeoutSeconds,
+		}
+		contextJSON, err = json.Marshal(payload)
+		if err != nil {
+			return db.AgentTaskQueue{}, fmt.Errorf("marshal group chat context: %w", err)
+		}
+		agent, err = s.selectAgentForGroupThread(ctx, group, prompt)
+		if err != nil {
+			return db.AgentTaskQueue{}, err
+		}
+		agentID = agent.ID
+		groupChatThread = thread
+		groupChatPrompt = prompt
+		hasGroupChatThread = true
+	} else {
+		var err error
+		agent, err = s.Queries.GetAgent(ctx, chatSession.AgentID)
+		if err != nil {
+			slog.Error("chat task enqueue failed", "chat_session_id", util.UUIDToString(chatSession.ID), "error", err)
+			return db.AgentTaskQueue{}, fmt.Errorf("load agent: %w", err)
+		}
 	}
 	if agent.ArchivedAt.Valid {
 		return db.AgentTaskQueue{}, fmt.Errorf("agent is archived")
@@ -605,21 +823,262 @@ func (s *TaskService) EnqueueChatTask(ctx context.Context, chatSession db.ChatSe
 	}
 
 	task, err := s.Queries.CreateChatTask(ctx, db.CreateChatTaskParams{
-		AgentID:       chatSession.AgentID,
+		AgentID:       agentID,
 		RuntimeID:     agent.RuntimeID,
 		Priority:      2, // medium priority for chat
 		ChatSessionID: chatSession.ID,
+		Context:       contextJSON,
 	})
 	if err != nil {
 		slog.Error("chat task enqueue failed", "chat_session_id", util.UUIDToString(chatSession.ID), "error", err)
 		return db.AgentTaskQueue{}, fmt.Errorf("create chat task: %w", err)
 	}
 
-	slog.Info("chat task enqueued", "task_id", util.UUIDToString(task.ID), "chat_session_id", util.UUIDToString(chatSession.ID), "agent_id", util.UUIDToString(chatSession.AgentID))
+	if hasGroupChatThread {
+		taskID := util.UUIDToString(task.ID)
+		if updated, err := s.Queries.UpdateAgentGroupThread(ctx, db.UpdateAgentGroupThreadParams{
+			ID:          groupChatThread.ID,
+			WorkspaceID: groupChatThread.WorkspaceID,
+			Metadata:    mergeJSONFields(groupChatThread.Metadata, map[string]string{"task_id": taskID}),
+		}); err == nil {
+			groupChatThread = updated
+		} else {
+			slog.Warn("group chat thread: failed to attach task id",
+				"thread_id", util.UUIDToString(groupChatThread.ID),
+				"task_id", taskID,
+				"error", err)
+		}
+		if _, err := s.Queries.CreateAgentGroupMessage(ctx, db.CreateAgentGroupMessageParams{
+			WorkspaceID:   chatSession.WorkspaceID,
+			ThreadID:      groupChatThread.ID,
+			SourceType:    pgtype.Text{String: "member", Valid: true},
+			SourceGroupID: chatSession.AgentGroupID,
+			MessageType:   pgtype.Text{String: "request", Valid: true},
+			Content:       groupChatPrompt,
+			Payload:       mergeJSONFields(nil, map[string]string{"task_id": taskID}),
+			Provenance:    mergeJSONFields(nil, map[string]string{"source": "group_chat_task", "task_id": taskID}),
+		}); err != nil {
+			slog.Warn("group chat thread: failed to append request message",
+				"thread_id", util.UUIDToString(groupChatThread.ID),
+				"task_id", taskID,
+				"error", err)
+		}
+	}
+
+	slog.Info("chat task enqueued", "task_id", util.UUIDToString(task.ID), "chat_session_id", util.UUIDToString(chatSession.ID), "agent_id", util.UUIDToString(agentID))
 	// See EnqueueTaskForIssue for ordering rationale.
 	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
 	s.NotifyTaskEnqueued(ctx, task)
 	return task, nil
+}
+
+func (s *TaskService) selectAgentForGroupThread(ctx context.Context, group db.AgentGroup, prompt string) (db.Agent, error) {
+	coordinator, err := s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: group.CoordinatorAgentID, WorkspaceID: group.WorkspaceID})
+	if err != nil {
+		return db.Agent{}, fmt.Errorf("load coordinator agent: %w", err)
+	}
+	members, err := s.Queries.ListAgentGroupMembers(ctx, db.ListAgentGroupMembersParams{
+		WorkspaceID: group.WorkspaceID,
+		GroupID:     group.ID,
+	})
+	if err != nil {
+		return db.Agent{}, fmt.Errorf("load agent group members: %w", err)
+	}
+
+	selected := coordinator
+	selectedScore := s.scoreGroupMemberForPrompt(ctx, group.WorkspaceID, prompt, coordinator, "")
+	for _, member := range members {
+		agent, err := s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: member.AgentID, WorkspaceID: group.WorkspaceID})
+		if err != nil || agent.ArchivedAt.Valid || !agent.RuntimeID.Valid {
+			continue
+		}
+		score := s.scoreGroupMemberForPrompt(ctx, group.WorkspaceID, prompt, agent, member.Instructions)
+		if score > selectedScore {
+			selected = agent
+			selectedScore = score
+		}
+	}
+
+	if selected.ID != coordinator.ID {
+		slog.Info("agent group prompt routed to member",
+			"group_id", util.UUIDToString(group.ID),
+			"coordinator_agent_id", util.UUIDToString(group.CoordinatorAgentID),
+			"selected_agent_id", util.UUIDToString(selected.ID),
+			"score", selectedScore,
+		)
+	}
+	return selected, nil
+}
+
+func mergeJSONFields(raw []byte, fields map[string]string) []byte {
+	obj := map[string]any{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &obj)
+	}
+	if obj == nil {
+		obj = map[string]any{}
+	}
+	for key, value := range fields {
+		obj[key] = value
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return []byte("{}")
+	}
+	return out
+}
+
+func (s *TaskService) scoreGroupMemberForPrompt(ctx context.Context, workspaceID pgtype.UUID, prompt string, agent db.Agent, memberInstructions string) int {
+	score := weightedRoutingScore(prompt, agent.Name, 1)
+	score += weightedRoutingScore(prompt, agent.Description, 2)
+	score += weightedRoutingScore(prompt, agent.Instructions, 3)
+	score += weightedRoutingScore(prompt, memberInstructions, 4)
+	if files, err := s.Queries.ListAgentProfileFiles(ctx, db.ListAgentProfileFilesParams{
+		WorkspaceID: workspaceID,
+		AgentID:     agent.ID,
+	}); err == nil {
+		for _, file := range files {
+			score += weightedRoutingScore(prompt, profileRoutingText(file.FileName, file.Content), profileRoutingWeight(file.FileName, prompt))
+		}
+	}
+
+	return score
+}
+
+func weightedRoutingScore(prompt, candidate string, weight int) int {
+	if weight <= 0 || strings.TrimSpace(candidate) == "" {
+		return 0
+	}
+	promptTokens := routingTokens(prompt)
+	candidateText := normalizeRoutingText(candidate)
+	score := 0
+	for _, token := range promptTokens {
+		if strings.Contains(candidateText, token) {
+			score += len([]rune(token)) * weight
+		}
+	}
+	return score
+}
+
+func profileRoutingWeight(fileName, prompt string) int {
+	switch strings.ToUpper(strings.TrimSpace(fileName)) {
+	case "IDENTITY.MD":
+		return 8
+	case "SOUL.MD":
+		return 6
+	case "TOOLS.MD":
+		return 4
+	case "AGENTS.MD":
+		return 2
+	case "USER.MD":
+		return 1
+	case "HEARTBEAT.MD":
+		if isHeartbeatRoutingPrompt(prompt) {
+			return 3
+		}
+		return 0
+	default:
+		return 0
+	}
+}
+
+func profileRoutingText(fileName, content string) string {
+	content = stripMarkdownFrontMatter(content)
+	const maxProfileRoutingRunes = 16000
+	runes := []rune(content)
+	if len(runes) > maxProfileRoutingRunes {
+		content = string(runes[:maxProfileRoutingRunes])
+	}
+
+	switch strings.ToUpper(strings.TrimSpace(fileName)) {
+	case "IDENTITY.MD":
+		return "agent identity role capability domain specialty responsibility suitable tasks " + content
+	case "SOUL.MD":
+		return "agent persona core identity boundaries style responsibility " + content
+	case "TOOLS.MD":
+		return "agent tools skills cli mcp integrations environment notes " + content
+	case "AGENTS.MD":
+		return "agent operating protocol collaboration rules delegation workflow " + content
+	case "USER.MD":
+		return "user preferences context communication style constraints " + content
+	case "HEARTBEAT.MD":
+		return "heartbeat periodic recurring monitoring scheduled checks " + content
+	default:
+		return content
+	}
+}
+
+func stripMarkdownFrontMatter(content string) string {
+	trimmed := strings.TrimLeft(content, "\ufeff\r\n\t ")
+	if !strings.HasPrefix(trimmed, "---") {
+		return content
+	}
+	lines := strings.Split(trimmed, "\n")
+	if len(lines) < 3 || strings.TrimSpace(lines[0]) != "---" {
+		return content
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			return strings.Join(lines[i+1:], "\n")
+		}
+	}
+	return content
+}
+
+func isHeartbeatRoutingPrompt(prompt string) bool {
+	normalized := normalizeRoutingText(prompt)
+	for _, token := range []string{"heartbeat", "心跳", "周期", "定期", "巡检", "监控", "提醒", "schedule", "scheduled", "recurring", "monitor"} {
+		if strings.Contains(normalized, normalizeRoutingText(token)) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeRoutingText(value string) string {
+	value = strings.ToLower(value)
+	var b strings.Builder
+	for _, r := range value {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || (r >= '\u4e00' && r <= '\u9fff') {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteRune(' ')
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func routingTokens(value string) []string {
+	normalized := normalizeRoutingText(value)
+	seen := map[string]struct{}{}
+	var tokens []string
+	add := func(token string) {
+		token = strings.TrimSpace(token)
+		if len([]rune(token)) < 2 {
+			return
+		}
+		if _, ok := seen[token]; ok {
+			return
+		}
+		seen[token] = struct{}{}
+		tokens = append(tokens, token)
+	}
+
+	for _, field := range strings.Fields(normalized) {
+		runes := []rune(field)
+		if len(runes) <= 8 {
+			add(field)
+		}
+		for n := 2; n <= 4; n++ {
+			if len(runes) < n {
+				continue
+			}
+			for i := 0; i <= len(runes)-n; i++ {
+				add(string(runes[i : i+n]))
+			}
+		}
+	}
+	return tokens
 }
 
 // CancelTasksForIssue cancels every active task on the issue, reconciles each
@@ -638,6 +1097,7 @@ func (s *TaskService) CancelTasksForIssue(ctx context.Context, issueID pgtype.UU
 	}
 	for _, t := range cancelled {
 		s.captureTaskCancelled(ctx, t)
+		s.syncTaskSessions(ctx, t, "cancelled", "Task was cancelled.", "system", "", "")
 		s.ReconcileAgentStatus(ctx, t.AgentID)
 		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, t)
 	}
@@ -657,6 +1117,7 @@ func (s *TaskService) CancelTasksForAgent(ctx context.Context, agentID pgtype.UU
 	}
 	for _, t := range cancelled {
 		s.captureTaskCancelled(ctx, t)
+		s.syncTaskSessions(ctx, t, "cancelled", "Task was cancelled.", "system", "", "")
 		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, t)
 	}
 	// Reconcile once after the loop — agent transitions from
@@ -679,6 +1140,7 @@ func (s *TaskService) CancelTasksByTriggerComment(ctx context.Context, commentID
 	}
 	for _, t := range cancelled {
 		s.captureTaskCancelled(ctx, t)
+		s.syncTaskSessions(ctx, t, "cancelled", "Task was cancelled.", "system", "", "")
 		s.ReconcileAgentStatus(ctx, t.AgentID)
 		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, t)
 	}
@@ -692,6 +1154,7 @@ func (s *TaskService) CancelTasksByTriggerComment(ctx context.Context, commentID
 func (s *TaskService) BroadcastCancelledTasks(ctx context.Context, cancelled []db.AgentTaskQueue) {
 	for _, t := range cancelled {
 		s.captureTaskCancelled(ctx, t)
+		s.syncTaskSessions(ctx, t, "cancelled", "Task was cancelled.", "system", "", "")
 		s.ReconcileAgentStatus(ctx, t.AgentID)
 		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, t)
 	}
@@ -721,6 +1184,8 @@ func (s *TaskService) CancelTask(ctx context.Context, taskID pgtype.UUID) (*db.A
 	slog.Info("task cancelled", "task_id", util.UUIDToString(task.ID), "issue_id", util.UUIDToString(task.IssueID))
 	s.captureTaskCancelled(ctx, task)
 
+	s.syncTaskSessions(ctx, task, "cancelled", "Task was cancelled.", "system", "", "")
+
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)
 
@@ -728,6 +1193,339 @@ func (s *TaskService) CancelTask(ctx context.Context, taskID pgtype.UUID) (*db.A
 	s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, task)
 
 	return &task, nil
+}
+
+func taskCompletionOutput(result []byte) string {
+	var payload protocol.TaskCompletedPayload
+	if len(result) > 0 && json.Unmarshal(result, &payload) == nil && strings.TrimSpace(payload.Output) != "" {
+		return util.UnescapeBackslashEscapes(payload.Output)
+	}
+	return "Task completed."
+}
+
+func (s *TaskService) completeAgentGroupThreadFromTask(ctx context.Context, task db.AgentTaskQueue, status string, result []byte) {
+	gc, ok := s.ParseAgentGroupThreadContext(task)
+	if !ok {
+		return
+	}
+	workspaceID, err := util.ParseUUID(gc.WorkspaceID)
+	if err != nil {
+		slog.Warn("agent group thread completion: invalid workspace id", "task_id", util.UUIDToString(task.ID), "error", err)
+		return
+	}
+	threadID, err := util.ParseUUID(gc.GroupThreadID)
+	if err != nil {
+		slog.Warn("agent group thread completion: invalid thread id", "task_id", util.UUIDToString(task.ID), "error", err)
+		return
+	}
+	if len(result) == 0 {
+		result = []byte(`{}`)
+	}
+	content := taskCompletionOutput(result)
+	messageType := "decision"
+	if status == "failed" {
+		messageType = "system"
+	}
+	if strings.TrimSpace(content) != "" {
+		provenance, _ := json.Marshal(map[string]any{
+			"source":  "agent_group_task",
+			"task_id": util.UUIDToString(task.ID),
+		})
+		if _, err := s.Queries.CreateAgentGroupMessage(ctx, db.CreateAgentGroupMessageParams{
+			WorkspaceID:   workspaceID,
+			ThreadID:      threadID,
+			SourceType:    pgtype.Text{String: "agent", Valid: true},
+			SourceAgentID: task.AgentID,
+			MessageType:   pgtype.Text{String: messageType, Valid: true},
+			Content:       redact.Text(content),
+			Payload:       []byte(`{}`),
+			Provenance:    provenance,
+		}); err != nil {
+			slog.Warn("agent group thread completion: failed to append result message",
+				"task_id", util.UUIDToString(task.ID),
+				"thread_id", util.UUIDToString(threadID),
+				"error", err,
+			)
+		}
+	}
+	thread, err := s.Queries.UpdateAgentGroupThread(ctx, db.UpdateAgentGroupThreadParams{
+		ID:          threadID,
+		WorkspaceID: workspaceID,
+		Status:      pgtype.Text{String: status, Valid: true},
+		Result:      result,
+	})
+	if err != nil {
+		slog.Warn("agent group thread completion: failed to update thread",
+			"task_id", util.UUIDToString(task.ID),
+			"thread_id", util.UUIDToString(threadID),
+			"status", status,
+			"error", err,
+		)
+		return
+	}
+	if err := s.PropagateAgentGroupThreadResult(ctx, thread, status, result); err != nil {
+		slog.Warn("agent group thread completion: failed to propagate result",
+			"task_id", util.UUIDToString(task.ID),
+			"thread_id", util.UUIDToString(threadID),
+			"status", status,
+			"error", err,
+		)
+	}
+}
+
+func (s *TaskService) syncTaskSessions(ctx context.Context, task db.AgentTaskQueue, status, content, messageType, externalSessionID, workDir string) {
+	workspaceID, ok := s.taskWorkspaceID(ctx, task)
+	if !ok {
+		return
+	}
+	sessions, err := s.Queries.ListAgentSessionsByTask(ctx, db.ListAgentSessionsByTaskParams{
+		WorkspaceID: workspaceID,
+		TaskID:      task.ID,
+	})
+	if err != nil {
+		slog.Warn("sync task sessions: list failed", "task_id", util.UUIDToString(task.ID), "error", err)
+		return
+	}
+	for _, session := range sessions {
+		updated, err := s.Queries.UpdateAgentSession(ctx, db.UpdateAgentSessionParams{
+			WorkspaceID:       session.WorkspaceID,
+			ID:                session.ID,
+			Status:            pgtype.Text{String: status, Valid: status != ""},
+			ExternalSessionID: pgtype.Text{String: externalSessionID, Valid: externalSessionID != ""},
+			WorkDir:           pgtype.Text{String: workDir, Valid: workDir != ""},
+		})
+		if err != nil {
+			slog.Warn("sync task sessions: update failed",
+				"task_id", util.UUIDToString(task.ID),
+				"session_id", util.UUIDToString(session.ID),
+				"status", status,
+				"error", err,
+			)
+			continue
+		}
+		s.sendTaskSessionParentMessage(ctx, task, updated, status, content, messageType)
+	}
+}
+
+func (s *TaskService) hasActiveChildTasks(ctx context.Context, parentTaskID pgtype.UUID) (bool, error) {
+	if s.TxStarter == nil {
+		return false, nil
+	}
+	tx, err := s.TxStarter.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	var count int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*)
+		FROM agent_task_queue
+		WHERE parent_task_id = $1
+		  AND status IN ('queued', 'dispatched', 'running')
+	`, parentTaskID).Scan(&count); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (s *TaskService) enqueueGroupCoordinatorContinuationIfReady(ctx context.Context, completedTask db.AgentTaskQueue) {
+	if !completedTask.ParentTaskID.Valid {
+		return
+	}
+	parent, err := s.Queries.GetAgentTask(ctx, completedTask.ParentTaskID)
+	if err != nil {
+		return
+	}
+	gc, ok := s.ParseAgentGroupThreadContext(parent)
+	if !ok {
+		return
+	}
+	hasActiveChildren, err := s.hasActiveChildTasks(ctx, parent.ID)
+	if err != nil {
+		slog.Warn("agent group continuation: failed to inspect child tasks",
+			"parent_task_id", util.UUIDToString(parent.ID),
+			"error", err,
+		)
+		return
+	}
+	if hasActiveChildren {
+		return
+	}
+	if active, err := s.hasActiveGroupThreadTask(ctx, gc.GroupThreadID); err != nil {
+		slog.Warn("agent group continuation: failed to inspect active coordinator tasks",
+			"group_thread_id", gc.GroupThreadID,
+			"error", err,
+		)
+		return
+	} else if active {
+		return
+	}
+	workspaceID, err := util.ParseUUID(gc.WorkspaceID)
+	if err != nil {
+		return
+	}
+	groupID, err := util.ParseUUID(gc.GroupID)
+	if err != nil {
+		return
+	}
+	threadID, err := util.ParseUUID(gc.GroupThreadID)
+	if err != nil {
+		return
+	}
+	group, err := s.Queries.GetAgentGroupInWorkspace(ctx, db.GetAgentGroupInWorkspaceParams{ID: groupID, WorkspaceID: workspaceID})
+	if err != nil || group.Status == "archived" {
+		return
+	}
+	thread, err := s.Queries.GetAgentGroupThread(ctx, db.GetAgentGroupThreadParams{ID: threadID, WorkspaceID: workspaceID})
+	if err != nil || thread.Status != "running" {
+		return
+	}
+	coordinator, err := s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: group.CoordinatorAgentID, WorkspaceID: workspaceID})
+	if err != nil || coordinator.ArchivedAt.Valid || !coordinator.RuntimeID.Valid {
+		return
+	}
+	gc.Prompt = strings.TrimSpace(gc.Prompt) + "\n\nDelegated agent replies are now available in the group thread. Read `multica group threads messages " + gc.GroupThreadID + " --output json`, include the delegated agent findings, and then produce the final synthesis. Do not ignore A2A replies."
+	contextJSON, err := json.Marshal(gc)
+	if err != nil {
+		return
+	}
+	var task db.AgentTaskQueue
+	if parent.ChatSessionID.Valid {
+		task, err = s.Queries.CreateChatTask(ctx, db.CreateChatTaskParams{
+			AgentID:       coordinator.ID,
+			RuntimeID:     coordinator.RuntimeID,
+			Priority:      priorityToInt("medium"),
+			ChatSessionID: parent.ChatSessionID,
+			Context:       contextJSON,
+		})
+	} else {
+		task, err = s.Queries.CreateContextAgentTask(ctx, db.CreateContextAgentTaskParams{
+			AgentID:   coordinator.ID,
+			RuntimeID: coordinator.RuntimeID,
+			Priority:  priorityToInt("medium"),
+			Context:   contextJSON,
+			IssueID:   thread.IssueID,
+		})
+	}
+	if err != nil {
+		slog.Warn("agent group continuation: failed to enqueue coordinator task",
+			"group_thread_id", gc.GroupThreadID,
+			"error", err,
+		)
+		return
+	}
+	slog.Info("agent group continuation enqueued after delegated replies",
+		"task_id", util.UUIDToString(task.ID),
+		"parent_task_id", util.UUIDToString(parent.ID),
+		"group_thread_id", gc.GroupThreadID,
+	)
+	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
+	s.notifyTaskAvailable(task)
+}
+
+func (s *TaskService) hasActiveGroupThreadTask(ctx context.Context, groupThreadID string) (bool, error) {
+	if s.TxStarter == nil {
+		return false, nil
+	}
+	tx, err := s.TxStarter.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	var count int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*)
+		FROM agent_task_queue
+		WHERE context->>'type' = $1
+		  AND context->>'group_thread_id' = $2
+		  AND status IN ('queued', 'dispatched', 'running')
+	`, AgentGroupThreadContextType, groupThreadID).Scan(&count); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (s *TaskService) taskWorkspaceID(ctx context.Context, task db.AgentTaskQueue) (pgtype.UUID, bool) {
+	if task.IssueID.Valid {
+		if issue, err := s.Queries.GetIssue(ctx, task.IssueID); err == nil {
+			return issue.WorkspaceID, true
+		}
+	}
+	if task.ChatSessionID.Valid {
+		if session, err := s.Queries.GetChatSession(ctx, task.ChatSessionID); err == nil {
+			return session.WorkspaceID, true
+		}
+	}
+	if sc, ok := s.parseSubagentContext(task); ok {
+		if workspaceID, err := util.ParseUUID(sc.WorkspaceID); err == nil {
+			return workspaceID, true
+		}
+	}
+	if gc, ok := s.ParseAgentGroupThreadContext(task); ok {
+		if workspaceID, err := util.ParseUUID(gc.WorkspaceID); err == nil {
+			return workspaceID, true
+		}
+	}
+	return pgtype.UUID{}, false
+}
+
+func (s *TaskService) sendTaskSessionParentMessage(ctx context.Context, task db.AgentTaskQueue, session db.AgentSession, status, content, messageType string) {
+	if !session.ParentSessionID.Valid {
+		return
+	}
+	if strings.TrimSpace(content) == "" {
+		content = "Task " + status + "."
+	}
+	parent, err := s.Queries.GetAgentSession(ctx, db.GetAgentSessionParams{
+		WorkspaceID: session.WorkspaceID,
+		ID:          session.ParentSessionID,
+	})
+	if err != nil {
+		slog.Warn("sync task sessions: parent session not found",
+			"task_id", util.UUIDToString(task.ID),
+			"session_id", util.UUIDToString(session.ID),
+			"parent_session_id", util.UUIDToString(session.ParentSessionID),
+			"error", err,
+		)
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"task_id":    util.UUIDToString(task.ID),
+		"session_id": util.UUIDToString(session.ID),
+		"status":     status,
+	})
+	provenance, _ := json.Marshal(map[string]any{
+		"source": "task_session_lifecycle",
+	})
+	if _, err := s.Queries.CreateAgentSessionMessage(ctx, db.CreateAgentSessionMessageParams{
+		WorkspaceID:     session.WorkspaceID,
+		TargetSessionID: parent.ID,
+		Content:         content,
+		SourceSessionID: session.ID,
+		SourceAgentID:   session.AgentID,
+		TargetAgentID:   parent.AgentID,
+		MessageType:     pgtype.Text{String: messageType, Valid: messageType != ""},
+		Payload:         payload,
+		Provenance:      provenance,
+		Status:          pgtype.Text{String: "queued", Valid: true},
+		IdempotencyKey: pgtype.Text{
+			String: fmt.Sprintf("task-session:%s:%s:%s", util.UUIDToString(task.ID), util.UUIDToString(session.ID), status),
+			Valid:  true,
+		},
+	}); err != nil {
+		slog.Warn("sync task sessions: parent message failed",
+			"task_id", util.UUIDToString(task.ID),
+			"session_id", util.UUIDToString(session.ID),
+			"parent_session_id", util.UUIDToString(parent.ID),
+			"error", err,
+		)
+	}
 }
 
 // ClaimTask atomically claims the next queued task for an agent,
@@ -1001,6 +1799,21 @@ func (s *TaskService) CompleteTask(ctx context.Context, taskID pgtype.UUID, resu
 	slog.Info("task completed", "task_id", util.UUIDToString(task.ID), "issue_id", util.UUIDToString(task.IssueID))
 	s.captureTaskCompleted(ctx, task)
 
+	deferGroupFinalization := false
+	if _, ok := s.ParseAgentGroupThreadContext(task); ok {
+		if hasChildren, err := s.hasActiveChildTasks(ctx, task.ID); err != nil {
+			slog.Warn("agent group thread completion: failed to inspect child tasks",
+				"task_id", util.UUIDToString(task.ID),
+				"error", err,
+			)
+		} else if hasChildren {
+			deferGroupFinalization = true
+			slog.Info("agent group thread completion deferred until child agents reply",
+				"task_id", util.UUIDToString(task.ID),
+			)
+		}
+	}
+
 	// Invariant: every completed issue task must have at least one agent
 	// comment on the issue, so the user always sees something when a run
 	// ends. If the agent posted a comment during execution (result, progress
@@ -1059,7 +1872,7 @@ func (s *TaskService) CompleteTask(ctx context.Context, taskID pgtype.UUID, resu
 
 	// For chat tasks, save assistant reply and broadcast chat:done. The
 	// resume pointer was already persisted inside the transaction above.
-	if task.ChatSessionID.Valid {
+	if task.ChatSessionID.Valid && !deferGroupFinalization {
 		var assistantMsg *db.ChatMessage
 		var payload protocol.TaskCompletedPayload
 		if err := json.Unmarshal(result, &payload); err == nil && payload.Output != "" {
@@ -1089,6 +1902,13 @@ func (s *TaskService) CompleteTask(ctx context.Context, taskID pgtype.UUID, resu
 		}
 		s.broadcastChatDone(ctx, task, assistantMsg)
 	}
+
+	if !deferGroupFinalization {
+		s.completeAgentGroupThreadFromTask(ctx, task, "completed", result)
+	}
+
+	s.syncTaskSessions(ctx, task, "completed", taskCompletionOutput(result), "result", sessionID, workDir)
+	s.enqueueGroupCoordinatorContinuationIfReady(ctx, task)
 
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)
@@ -1221,6 +2041,11 @@ func (s *TaskService) FailTask(ctx context.Context, taskID pgtype.UUID, errMsg, 
 			s.notifyQuickCreateFailed(ctx, task, qc, errMsg)
 		}
 	}
+	if retried == nil {
+		result, _ := json.Marshal(protocol.TaskCompletedPayload{Output: errMsg})
+		s.completeAgentGroupThreadFromTask(ctx, task, "failed", result)
+	}
+	s.syncTaskSessions(ctx, task, "failed", errMsg, "system", sessionID, workDir)
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)
 
@@ -1352,6 +2177,7 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, trigg
 	for _, t := range cancelled {
 		s.captureTaskCancelled(ctx, t)
 		s.ReconcileAgentStatus(ctx, t.AgentID)
+		s.syncTaskSessions(ctx, t, "cancelled", "Task was cancelled.", "system", "", "")
 		s.broadcastTaskEvent(ctx, protocol.EventTaskCancelled, t)
 	}
 
@@ -1446,6 +2272,11 @@ func (s *TaskService) HandleFailedTasks(ctx context.Context, tasks []db.AgentTas
 		if workspaceID == "" {
 			workspaceID = s.ResolveTaskWorkspaceID(ctx, t)
 		}
+		errMsg := "Task failed."
+		if t.Error.Valid && strings.TrimSpace(t.Error.String) != "" {
+			errMsg = t.Error.String
+		}
+		s.syncTaskSessions(ctx, t, "failed", errMsg, "system", "", "")
 
 		if workspaceID != "" {
 			s.Bus.Publish(events.Event{
@@ -1682,6 +2513,10 @@ func (s *TaskService) broadcastTaskEvent(ctx context.Context, eventType string, 
 	if task.ChatSessionID.Valid {
 		payload["chat_session_id"] = util.UUIDToString(task.ChatSessionID)
 	}
+	if gc, ok := s.ParseAgentGroupThreadContext(task); ok {
+		payload["group_id"] = gc.GroupID
+		payload["group_thread_id"] = gc.GroupThreadID
+	}
 	s.Bus.Publish(events.Event{
 		Type:        eventType,
 		WorkspaceID: workspaceID,
@@ -1720,6 +2555,12 @@ func (s *TaskService) ResolveTaskWorkspaceID(ctx context.Context, task db.AgentT
 	// broadcasts, which is why quick-create tasks appeared stuck queued.
 	if qc, ok := s.parseQuickCreateContext(task); ok {
 		return qc.WorkspaceID
+	}
+	if sc, ok := s.parseSubagentContext(task); ok {
+		return sc.WorkspaceID
+	}
+	if gc, ok := s.ParseAgentGroupThreadContext(task); ok {
+		return gc.WorkspaceID
 	}
 	return ""
 }
@@ -1890,6 +2731,7 @@ func issueToMap(issue db.Issue, issuePrefix string) map[string]any {
 		"creator_id":      util.UUIDToString(issue.CreatorID),
 		"parent_issue_id": util.UUIDToPtr(issue.ParentIssueID),
 		"position":        issue.Position,
+		"start_date":      util.TimestampToPtr(issue.StartDate),
 		"due_date":        util.TimestampToPtr(issue.DueDate),
 		"created_at":      util.TimestampToString(issue.CreatedAt),
 		"updated_at":      util.TimestampToString(issue.UpdatedAt),
@@ -1916,6 +2758,36 @@ func (s *TaskService) parseQuickCreateContext(task db.AgentTaskQueue) (QuickCrea
 		return QuickCreateContext{}, false
 	}
 	return qc, true
+}
+
+func (s *TaskService) parseSubagentContext(task db.AgentTaskQueue) (SubagentContext, bool) {
+	if len(task.Context) == 0 {
+		return SubagentContext{}, false
+	}
+	var sc SubagentContext
+	if err := json.Unmarshal(task.Context, &sc); err != nil {
+		return SubagentContext{}, false
+	}
+	if sc.Type != SubagentContextType {
+		return SubagentContext{}, false
+	}
+	return sc, true
+}
+
+// ParseAgentGroupThreadContext returns the group runtime payload if the task's
+// context JSONB contains type == "agent_group_thread".
+func (s *TaskService) ParseAgentGroupThreadContext(task db.AgentTaskQueue) (AgentGroupThreadContext, bool) {
+	if len(task.Context) == 0 {
+		return AgentGroupThreadContext{}, false
+	}
+	var gc AgentGroupThreadContext
+	if err := json.Unmarshal(task.Context, &gc); err != nil {
+		return AgentGroupThreadContext{}, false
+	}
+	if gc.Type != AgentGroupThreadContextType {
+		return AgentGroupThreadContext{}, false
+	}
+	return gc, true
 }
 
 // notifyQuickCreateCompleted writes a success inbox notification to the

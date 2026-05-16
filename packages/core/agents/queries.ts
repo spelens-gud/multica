@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../api";
+import type { AgentProfileFileName } from "../types";
 
 export const agentTaskSnapshotKeys = {
   all: (wsId: string) => ["workspaces", wsId, "agent-task-snapshot"] as const,
@@ -69,6 +70,40 @@ export const agentTasksKeys = {
     [...agentTasksKeys.all(wsId), agentId] as const,
 };
 
+export const agentProfileKeys = {
+  all: (wsId: string, agentId: string) =>
+    ["workspaces", wsId, "agents", agentId, "profile"] as const,
+  files: (wsId: string, agentId: string) =>
+    [...agentProfileKeys.all(wsId, agentId), "files"] as const,
+  revisions: (wsId: string, agentId: string, fileName: string) =>
+    [...agentProfileKeys.files(wsId, agentId), fileName, "revisions"] as const,
+  workspace: (wsId: string, agentId: string) =>
+    [...agentProfileKeys.all(wsId, agentId), "workspace"] as const,
+};
+
+export const agentSessionKeys = {
+  all: (wsId: string) => ["workspaces", wsId, "agent-sessions"] as const,
+  list: (wsId: string, agentId: string) =>
+    [...agentSessionKeys.all(wsId), "agent", agentId] as const,
+  messages: (wsId: string, sessionId: string) =>
+    [...agentSessionKeys.all(wsId), sessionId, "messages"] as const,
+};
+
+export const agentGroupKeys = {
+  all: (wsId: string) => ["workspaces", wsId, "agent-groups"] as const,
+  list: (wsId: string) => [...agentGroupKeys.all(wsId), "list"] as const,
+  members: (wsId: string, groupId: string) =>
+    [...agentGroupKeys.all(wsId), groupId, "members"] as const,
+  links: (wsId: string, groupId: string) =>
+    [...agentGroupKeys.all(wsId), groupId, "links"] as const,
+  threads: (wsId: string, groupId?: string) =>
+    [...agentGroupKeys.all(wsId), "threads", groupId ?? "all"] as const,
+  messages: (wsId: string, threadId: string) =>
+    [...agentGroupKeys.all(wsId), "threads", threadId, "messages"] as const,
+  delegations: (wsId: string, threadId: string) =>
+    [...agentGroupKeys.all(wsId), "threads", threadId, "delegations"] as const,
+};
+
 // All tasks for a single agent (the agent detail page consumer). Powers both
 // the inspector's 7-day throughput stats and the Tasks tab list — shared so
 // they don't fetch twice. WS task events invalidate this via the existing
@@ -107,5 +142,122 @@ export function agentTemplateDetailOptions(slug: string) {
     queryFn: () => api.getAgentTemplate(slug),
     staleTime: Infinity,
     gcTime: 30 * 60 * 1000,
+  });
+}
+
+export function agentProfileFilesOptions(wsId: string, agentId: string) {
+  return queryOptions({
+    queryKey: agentProfileKeys.files(wsId, agentId),
+    queryFn: () => api.listAgentProfileFiles(wsId, agentId),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function agentProfileFileRevisionsOptions(wsId: string, agentId: string, fileName: AgentProfileFileName) {
+  return queryOptions({
+    queryKey: agentProfileKeys.revisions(wsId, agentId, fileName),
+    queryFn: () => api.listAgentProfileFileRevisions(wsId, agentId, fileName),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function agentWorkspaceOptions(wsId: string, agentId: string) {
+  return queryOptions({
+    queryKey: agentProfileKeys.workspace(wsId, agentId),
+    queryFn: () => api.getAgentWorkspace(wsId, agentId),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+}
+
+export function agentSessionsOptions(wsId: string, agentId: string) {
+  return queryOptions({
+    queryKey: agentSessionKeys.list(wsId, agentId),
+    queryFn: () => api.listAgentSessions(wsId, { agent_id: agentId, limit: 50 }),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function agentSessionMessagesOptions(wsId: string, sessionId: string) {
+  return queryOptions({
+    queryKey: agentSessionKeys.messages(wsId, sessionId),
+    queryFn: () => api.listAgentSessionMessages(wsId, sessionId),
+    staleTime: 10 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!sessionId,
+  });
+}
+
+export function agentGroupsOptions(wsId: string) {
+  return queryOptions({
+    queryKey: agentGroupKeys.list(wsId),
+    queryFn: () => api.listAgentGroups(wsId, { status: "active" }),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function agentGroupMembersOptions(wsId: string, groupId: string) {
+  return queryOptions({
+    queryKey: agentGroupKeys.members(wsId, groupId),
+    queryFn: () => api.listAgentGroupMembers(wsId, groupId),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!groupId,
+  });
+}
+
+export function agentGroupLinksOptions(wsId: string, groupId: string) {
+  return queryOptions({
+    queryKey: agentGroupKeys.links(wsId, groupId),
+    queryFn: () => api.listAgentGroupLinks(wsId, groupId),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!groupId,
+  });
+}
+
+export function agentGroupThreadsOptions(wsId: string, groupId?: string) {
+  return queryOptions({
+    queryKey: agentGroupKeys.threads(wsId, groupId),
+    queryFn: () => api.listAgentGroupThreads(wsId, { group_id: groupId, limit: 50 }),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!groupId,
+  });
+}
+
+export function agentGroupMessagesOptions(wsId: string, threadId: string) {
+  return queryOptions({
+    queryKey: agentGroupKeys.messages(wsId, threadId),
+    queryFn: () => api.listAgentGroupMessages(wsId, threadId),
+    staleTime: 10 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!threadId,
+  });
+}
+
+export function agentGroupDelegationsOptions(wsId: string, threadId: string) {
+  return queryOptions({
+    queryKey: agentGroupKeys.delegations(wsId, threadId),
+    queryFn: () => api.listAgentGroupThreadDelegations(wsId, threadId),
+    staleTime: 10 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!threadId,
   });
 }
