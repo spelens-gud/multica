@@ -37,7 +37,14 @@ function IssueDatePicker({
   const [open, setOpen] = useState(defaultOpen);
   const date = value ? new Date(value) : undefined;
   const isOverdue = field === "due_date" && date ? date < new Date() : false;
-  const labels = field === "start_date" ? t(($) => $.pickers.start_date) : t(($) => $.pickers.due_date);
+  const triggerLabel =
+    field === "start_date"
+      ? t(($) => $.pickers.start_date.trigger_label)
+      : t(($) => $.pickers.due_date.trigger_label);
+  const clearLabel =
+    field === "start_date"
+      ? t(($) => $.pickers.start_date.clear_action)
+      : t(($) => $.pickers.due_date.clear_action);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -53,7 +60,7 @@ function IssueDatePicker({
                 {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
               </span>
             ) : (
-              <span className="text-muted-foreground">{labels.trigger_label}</span>
+              <span className="text-muted-foreground">{triggerLabel}</span>
             )}
           </>
         )}
@@ -78,7 +85,7 @@ function IssueDatePicker({
               }}
               className="text-muted-foreground hover:text-foreground"
             >
-              {labels.clear_action}
+              {clearLabel}
             </Button>
           </div>
         )}
