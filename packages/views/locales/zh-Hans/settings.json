@@ -19,7 +19,7 @@
     "workspace_fallback": "工作区",
     "tabs": {
       "profile": "个人资料",
-      "preferences": "偏好设置",
+      "appearance": "偏好设置",
       "notifications": "通知",
       "tokens": "API Token",
       "general": "通用",

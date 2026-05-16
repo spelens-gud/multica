@@ -19,7 +19,7 @@
     "workspace_fallback": "Workspace",
     "tabs": {
       "profile": "Profile",
-      "preferences": "Preferences",
+      "appearance": "Appearance",
       "notifications": "Notifications",
       "tokens": "API Tokens",
       "general": "General",
