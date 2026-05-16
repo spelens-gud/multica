@@ -11,6 +11,7 @@ import {
   Filter,
   FolderKanban,
   FolderMinus,
+  GanttChart,
   List,
   SignalHigh,
   SlidersHorizontal,
@@ -56,6 +57,7 @@ import {
   SORT_OPTIONS,
   GROUPING_OPTIONS,
   CARD_PROPERTY_OPTIONS,
+  type ViewMode,
   type ActorFilterValue,
 } from "@multica/core/issues/stores/view-store";
 import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
@@ -490,7 +492,13 @@ function LabelSubContent({
 // IssuesHeader
 // ---------------------------------------------------------------------------
 
-export function IssuesHeader({ scopedIssues }: { scopedIssues: Issue[] }) {
+export function IssuesHeader({
+  scopedIssues,
+  viewModes = ["board", "list"],
+}: {
+  scopedIssues: Issue[];
+  viewModes?: ViewMode[];
+}) {
   const { t } = useT("issues");
   const scope = useIssuesScopeStore((s) => s.scope);
   const setScope = useIssuesScopeStore((s) => s.setScope);
@@ -532,12 +540,18 @@ export function IssuesHeader({ scopedIssues }: { scopedIssues: Issue[] }) {
         ))}
       </div>
 
-      <IssueDisplayControls scopedIssues={scopedIssues} />
+      <IssueDisplayControls scopedIssues={scopedIssues} viewModes={viewModes} />
     </div>
   );
 }
 
-export function IssueDisplayControls({ scopedIssues }: { scopedIssues: Issue[] }) {
+export function IssueDisplayControls({
+  scopedIssues,
+  viewModes = ["board", "list"],
+}: {
+  scopedIssues: Issue[];
+  viewModes?: ViewMode[];
+}) {
   const { t } = useT("issues");
   const viewMode = useViewStore((s) => s.viewMode);
   const statusFilters = useViewStore((s) => s.statusFilters);
@@ -590,6 +604,18 @@ export function IssueDisplayControls({ scopedIssues }: { scopedIssues: Issue[] }
   };
   const sortLabel = t(($) => $.display[SORT_LABEL_KEY[sortBy]]);
   const groupingLabel = t(($) => $.display[GROUPING_LABEL_KEY[grouping]]);
+  const activeView = viewModes.includes(viewMode) ? viewMode : viewModes[0]!;
+  const ViewIcon = activeView === "board" ? Columns3 : activeView === "gantt" ? GanttChart : List;
+  const VIEW_LABEL_KEY: Record<ViewMode, "board" | "list" | "gantt"> = {
+    board: "board",
+    list: "list",
+    gantt: "gantt",
+  };
+  const VIEW_TOOLTIP_KEY: Record<ViewMode, "tooltip_board" | "tooltip_list" | "tooltip_gantt"> = {
+    board: "tooltip_board",
+    list: "tooltip_list",
+    gantt: "tooltip_gantt",
+  };
 
   return (
     <div className="flex items-center gap-1">
@@ -913,31 +939,28 @@ export function IssueDisplayControls({ scopedIssues }: { scopedIssues: Issue[] }
                 <TooltipTrigger
                   render={
                     <Button variant="outline" size="icon-sm" className="text-muted-foreground">
-                      {viewMode === "board" ? (
-                        <Columns3 className="size-4" />
-                      ) : (
-                        <List className="size-4" />
-                      )}
+                      <ViewIcon className="size-4" />
                     </Button>
                   }
                 />
               }
             />
             <TooltipContent side="bottom">
-              {viewMode === "board" ? t(($) => $.view.tooltip_board) : t(($) => $.view.tooltip_list)}
+              {t(($) => $.view[VIEW_TOOLTIP_KEY[activeView]])}
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
             <DropdownMenuGroup>
               <DropdownMenuLabel>{t(($) => $.view.section)}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => act.setViewMode("board")}>
-                <Columns3 />
-                {t(($) => $.view.board)}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => act.setViewMode("list")}>
-                <List />
-                {t(($) => $.view.list)}
-              </DropdownMenuItem>
+              {viewModes.map((mode) => {
+                const Icon = mode === "board" ? Columns3 : mode === "gantt" ? GanttChart : List;
+                return (
+                  <DropdownMenuItem key={mode} onClick={() => act.setViewMode(mode)}>
+                    <Icon />
+                    {t(($) => $.view[VIEW_LABEL_KEY[mode]])}
+                  </DropdownMenuItem>
+                );
+              })}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
