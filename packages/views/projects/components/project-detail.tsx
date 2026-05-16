@@ -33,9 +33,18 @@ import { ProjectResourcesSection } from "./project-resources-section";
 import { IssuesHeader } from "../../issues/components/issues-header";
 import { BoardView } from "../../issues/components/board-view";
 import { ListView } from "../../issues/components/list-view";
+import { ProjectGanttView } from "./project-gantt-view";
 import { BatchActionToolbar } from "../../issues/components/batch-action-toolbar";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button } from "@multica/ui/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@multica/ui/components/ui/empty";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@multica/ui/components/ui/resizable";
 import { Sheet, SheetContent } from "@multica/ui/components/ui/sheet";
 import { useIsMobile } from "@multica/ui/hooks/use-mobile";
@@ -149,22 +158,29 @@ function ProjectIssuesContent({
 
   if (projectIssues.length === 0) {
     return (
-      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <ListTodo className="h-10 w-10 text-muted-foreground/40" />
-        <p className="text-sm">No issues linked</p>
-        <p className="text-xs">Create a new issue or assign existing ones to this project.</p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-1"
-          onClick={() =>
-            useModalStore.getState().open("create-issue", { project_id: projectId })
-          }
-        >
-          <Plus className="size-3.5 mr-1.5" />
-          New Issue
-        </Button>
-      </div>
+      <Empty className="min-h-0 flex-1 border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ListTodo />
+          </EmptyMedia>
+          <EmptyTitle>No issues linked</EmptyTitle>
+          <EmptyDescription>
+            Create a new issue or assign existing ones to this project.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              useModalStore.getState().open("create-issue", { project_id: projectId })
+            }
+          >
+            <Plus data-icon="inline-start" />
+            New Issue
+          </Button>
+        </EmptyContent>
+      </Empty>
     );
   }
 
@@ -179,6 +195,11 @@ function ProjectIssuesContent({
           childProgressMap={childProgressMap}
           myIssuesScope={scope}
           myIssuesFilter={filter}
+        />
+      ) : viewMode === "gantt" ? (
+        <ProjectGanttView
+          issues={issues}
+          childProgressMap={childProgressMap}
         />
       ) : (
         <ListView
@@ -335,13 +356,16 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
       {/* Properties */}
       <div>
-        <button
-          className={`flex w-full items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors mb-2 hover:bg-accent/70 ${propertiesOpen ? "" : "text-muted-foreground hover:text-foreground"}`}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={cn("mb-2 h-7 w-full justify-start gap-1 px-2 text-xs", !propertiesOpen && "text-muted-foreground")}
           onClick={() => setPropertiesOpen(!propertiesOpen)}
         >
           Properties
-          <ChevronRight className={`!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform ${propertiesOpen ? "rotate-90" : ""}`} />
-        </button>
+          <ChevronRight className={cn("!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform", propertiesOpen && "rotate-90")} />
+        </Button>
         {propertiesOpen && <div className="space-y-0.5 pl-2">
           <PropRow label="Status">
             <DropdownMenu>
@@ -467,13 +491,16 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         const pct = Math.round((issueMetrics.completedCount / issueMetrics.totalCount) * 100);
         return (
           <div>
-            <button
-              className={`flex w-full items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors mb-2 hover:bg-accent/70 ${progressOpen ? "" : "text-muted-foreground hover:text-foreground"}`}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={cn("mb-2 h-7 w-full justify-start gap-1 px-2 text-xs", !progressOpen && "text-muted-foreground")}
               onClick={() => setProgressOpen(!progressOpen)}
             >
               Progress
-              <ChevronRight className={`!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform ${progressOpen ? "rotate-90" : ""}`} />
-            </button>
+              <ChevronRight className={cn("!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform", progressOpen && "rotate-90")} />
+            </Button>
             {progressOpen && <div className="pl-2 flex items-center gap-3">
               <div className="relative h-2 flex-1 rounded-full bg-muted overflow-hidden">
                 <div
@@ -491,13 +518,16 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
       {/* Description */}
       <div>
-        <button
-          className={`flex w-full items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors mb-2 hover:bg-accent/70 ${descriptionOpen ? "" : "text-muted-foreground hover:text-foreground"}`}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={cn("mb-2 h-7 w-full justify-start gap-1 px-2 text-xs", !descriptionOpen && "text-muted-foreground")}
           onClick={() => setDescriptionOpen(!descriptionOpen)}
         >
           Description
-          <ChevronRight className={`!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform ${descriptionOpen ? "rotate-90" : ""}`} />
-        </button>
+          <ChevronRight className={cn("!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform", descriptionOpen && "rotate-90")} />
+        </Button>
         {descriptionOpen && <div className="pl-2">
           <ContentEditor
             ref={descEditorRef}
@@ -598,7 +628,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
           </PageHeader>
 
           <ViewStoreProvider store={projectViewStore}>
-              <IssuesHeader scopedIssues={projectIssues} />
+              <IssuesHeader scopedIssues={projectIssues} viewModes={["board", "list", "gantt"]} />
               <ProjectIssuesContent
                 projectId={projectId}
                 projectIssues={projectIssues}

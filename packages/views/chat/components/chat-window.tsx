@@ -3,9 +3,21 @@
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { Minus, Maximize2, Minimize2, ChevronDown, Plus, Check, History } from "lucide-react";
+import {
+  Minus,
+  Maximize2,
+  Minimize2,
+  ChevronDown,
+  Plus,
+  Check,
+  History,
+} from "lucide-react";
 import { Button } from "@multica/ui/components/ui/button";
-import { Tooltip, TooltipTrigger, TooltipContent } from "@multica/ui/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+} from "@multica/ui/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,10 +29,17 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useAuthStore } from "@multica/core/auth";
-import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
+import {
+  agentListOptions,
+  memberListOptions,
+} from "@multica/core/workspace/queries";
 import { canAssignAgent } from "@multica/views/issues/components";
 import { api } from "@multica/core/api";
-import { useAgentPresenceDetail, useWorkspaceAgentAvailability } from "@multica/core/agents";
+import {
+  agentGroupsOptions,
+  useAgentPresenceDetail,
+  useWorkspaceAgentAvailability,
+} from "@multica/core/agents";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { OfflineBanner } from "./offline-banner";
 import { NoAgentBanner } from "./no-agent-banner";
@@ -32,7 +51,10 @@ import {
   pendingChatTasksOptions,
   chatKeys,
 } from "@multica/core/chat/queries";
-import { useCreateChatSession, useMarkChatSessionRead } from "@multica/core/chat/mutations";
+import {
+  useCreateChatSession,
+  useMarkChatSessionRead,
+} from "@multica/core/chat/mutations";
 import { useChatStore } from "@multica/core/chat";
 import { ChatMessageList, ChatMessageSkeleton } from "./chat-message-list";
 import { ChatInput } from "./chat-input";
@@ -46,7 +68,13 @@ import {
 import { ChatResizeHandles } from "./chat-resize-handles";
 import { useChatResize } from "./use-chat-resize";
 import { createLogger } from "@multica/core/logger";
-import type { Agent, ChatMessage, ChatPendingTask, ChatSession } from "@multica/core/types";
+import type {
+  Agent,
+  AgentGroup,
+  ChatMessage,
+  ChatPendingTask,
+  ChatSession,
+} from "@multica/core/types";
 
 const uiLogger = createLogger("chat.ui");
 const apiLogger = createLogger("chat.api");
@@ -56,13 +84,18 @@ export function ChatWindow() {
   const isOpen = useChatStore((s) => s.isOpen);
   const activeSessionId = useChatStore((s) => s.activeSessionId);
   const selectedAgentId = useChatStore((s) => s.selectedAgentId);
+  const selectedGroupId = useChatStore((s) => s.selectedGroupId);
+  const selectedTargetType = useChatStore((s) => s.selectedTargetType);
   const setOpen = useChatStore((s) => s.setOpen);
   const setActiveSession = useChatStore((s) => s.setActiveSession);
   const setSelectedAgentId = useChatStore((s) => s.setSelectedAgentId);
+  const setSelectedGroupId = useChatStore((s) => s.setSelectedGroupId);
+  const setSelectedTargetType = useChatStore((s) => s.setSelectedTargetType);
   const showHistory = useChatStore((s) => s.showHistory);
   const setShowHistory = useChatStore((s) => s.setShowHistory);
   const user = useAuthStore((s) => s.user);
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  const { data: groups = [] } = useQuery(agentGroupsOptions(wsId));
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: sessions = [] } = useQuery(chatSessionsOptions(wsId));
   const { data: allSessions = [] } = useQuery(allChatSessionsOptions(wsId));
@@ -70,7 +103,7 @@ export function ChatWindow() {
     chatMessagesOptions(activeSessionId ?? ""),
   );
   // When no active session, always show empty — don't use stale cache
-  const messages = activeSessionId ? rawMessages ?? [] : [];
+  const messages = activeSessionId ? (rawMessages ?? []) : [];
   // Skeleton only shows for an un-cached session fetch. Cached switches
   // return data synchronously — no flash. `enabled: false` (new chat)
   // keeps isLoading false so the starter prompts aren't hidden.
@@ -104,26 +137,48 @@ export function ChatWindow() {
   const availableAgents = agents.filter(
     (a) => !a.archived_at && canAssignAgent(a, user?.id, memberRole),
   );
+  const availableGroups = groups.filter((g) => g.status !== "archived");
 
   // Resolve selected agent: stored preference → first available
   const activeAgent =
     availableAgents.find((a) => a.id === selectedAgentId) ??
     availableAgents[0] ??
     null;
+  const activeGroup =
+    availableGroups.find((g) => g.id === selectedGroupId) ??
+    availableGroups[0] ??
+    null;
+  const activeTargetType =
+    selectedTargetType === "agent_group" && activeGroup
+      ? "agent_group"
+      : "agent";
+  const activeTargetName =
+    activeTargetType === "agent_group" ? activeGroup?.name : activeAgent?.name;
+  const currentSessionMatchesTarget =
+    !!currentSession &&
+    currentSession.status === "active" &&
+    (activeTargetType === "agent_group"
+      ? currentSession.target_type === "agent_group" &&
+        currentSession.agent_group_id === activeGroup?.id
+      : currentSession.target_type !== "agent_group" &&
+        currentSession.agent_id === activeAgent?.id);
 
   // Three-state availability — "loading" stays neutral (no banner, no
   // disable) so the input doesn't flash a fake "no agent" state in the
   // few hundred ms before the agent list query resolves. Only `"none"`
   // (server confirmed: zero usable agents) drives the disabled UI.
   const agentAvailability = useWorkspaceAgentAvailability();
-  const noAgent = agentAvailability === "none";
+  const noAgent = activeTargetType === "agent" && agentAvailability === "none";
 
   // Presence drives both the avatar status dot (via ActorAvatar) and the
   // OfflineBanner / TaskStatusPill availability copy. `useAgentPresenceDetail`
   // returns "loading" while queries are still resolving — pass `undefined`
   // downstream so banners and pill copy stay silent during loading rather
   // than flash speculative offline text.
-  const presenceDetail = useAgentPresenceDetail(wsId, activeAgent?.id);
+  const presenceDetail = useAgentPresenceDetail(
+    wsId,
+    activeTargetType === "agent" ? activeAgent?.id : undefined,
+  );
   const availability =
     presenceDetail === "loading" ? undefined : presenceDetail.availability;
 
@@ -177,32 +232,46 @@ export function ChatWindow() {
 
   const handleSend = useCallback(
     async (content: string) => {
-      if (!activeAgent) {
+      if (activeTargetType === "agent" && !activeAgent) {
         apiLogger.warn("sendChatMessage skipped: no active agent");
+        return;
+      }
+      if (activeTargetType === "agent_group" && !activeGroup) {
+        apiLogger.warn("sendChatMessage skipped: no active agent group");
         return;
       }
 
       const focusOn = useChatStore.getState().focusMode;
-      const finalContent = focusOn && anchorCandidate
-        ? `${buildAnchorMarkdown(anchorCandidate)}\n\n${content}`
-        : content;
+      const finalContent =
+        focusOn && anchorCandidate
+          ? `${buildAnchorMarkdown(anchorCandidate)}\n\n${content}`
+          : content;
 
-      let sessionId = activeSessionId;
+      let sessionId = currentSessionMatchesTarget ? activeSessionId : null;
       const isNewSession = !sessionId;
 
       apiLogger.info("sendChatMessage.start", {
         sessionId,
         isNewSession,
-        agentId: activeAgent.id,
+        agentId: activeAgent?.id,
+        agentGroupId: activeGroup?.id,
+        targetType: activeTargetType,
         contentLength: finalContent.length,
         hasAnchor: focusOn && !!anchorCandidate,
       });
 
       if (!sessionId) {
-        const session = await createSession.mutateAsync({
-          agent_id: activeAgent.id,
-          title: finalContent.slice(0, 50),
-        });
+        const session = await createSession.mutateAsync(
+          activeTargetType === "agent_group"
+            ? {
+                agent_group_id: activeGroup!.id,
+                title: finalContent.slice(0, 50),
+              }
+            : {
+                agent_id: activeAgent!.id,
+                title: finalContent.slice(0, 50),
+              },
+        );
         sessionId = session.id;
         setActiveSession(sessionId);
       }
@@ -221,9 +290,8 @@ export function ChatWindow() {
         task_id: null,
         created_at: sentAt,
       };
-      qc.setQueryData<ChatMessage[]>(
-        chatKeys.messages(sessionId),
-        (old) => (old ? [...old, optimistic] : [optimistic]),
+      qc.setQueryData<ChatMessage[]>(chatKeys.messages(sessionId), (old) =>
+        old ? [...old, optimistic] : [optimistic],
       );
       // Seed the pending-task with a temporary id so the StatusPill mounts
       // and starts ticking the instant the user clicks send. Real task_id
@@ -231,11 +299,13 @@ export function ChatWindow() {
       // is anchored to the local clock (drift is the request RTT, ~50–200ms,
       // which doesn't change the rendered "Ns" value).
       qc.setQueryData<ChatPendingTask>(chatKeys.pendingTask(sessionId), {
-        task_id: `optimistic-${optimistic.id}`,
         status: "queued",
         created_at: sentAt,
       });
-      apiLogger.debug("sendChatMessage.optimistic", { sessionId, optimisticId: optimistic.id });
+      apiLogger.debug("sendChatMessage.optimistic", {
+        sessionId,
+        optimisticId: optimistic.id,
+      });
 
       const result = await api.sendChatMessage(sessionId, finalContent);
       apiLogger.info("sendChatMessage.success", {
@@ -256,15 +326,18 @@ export function ChatWindow() {
     [
       activeSessionId,
       activeAgent,
+      activeGroup,
+      activeTargetType,
       anchorCandidate,
       createSession,
+      currentSessionMatchesTarget,
       setActiveSession,
       qc,
     ],
   );
 
   const handleStop = useCallback(() => {
-    if (!pendingTaskId || !activeSessionId) {
+    if (!activeSessionId) {
       apiLogger.debug("cancelTask skipped: no pending task");
       return;
     }
@@ -274,11 +347,18 @@ export function ChatWindow() {
     // if the cancel POST fails because the task already finished, the
     // assistant message arrives via task:completed → chat:done and renders
     // normally. Either way the UI is in sync with reality without latency.
-    apiLogger.info("cancelTask.start", { taskId: pendingTaskId, sessionId: activeSessionId });
+    apiLogger.info("cancelTask.start", {
+      taskId: pendingTaskId,
+      sessionId: activeSessionId,
+    });
     qc.setQueryData(chatKeys.pendingTask(activeSessionId), {});
     qc.invalidateQueries({ queryKey: chatKeys.messages(activeSessionId) });
     // Fire-and-forget — UI is already in its post-cancel state. We log the
     // outcome but never block on it.
+    if (!pendingTaskId) {
+      apiLogger.debug("cancelTask skipped: pending task has no server id yet");
+      return;
+    }
     api.cancelTaskById(pendingTaskId).then(
       () => apiLogger.info("cancelTask.success", { taskId: pendingTaskId }),
       (err) =>
@@ -302,10 +382,42 @@ export function ChatWindow() {
         previousSessionId: activeSessionId,
       });
       setSelectedAgentId(agent.id);
+      setSelectedTargetType("agent");
       // Reset session when switching agent
       setActiveSession(null);
     },
-    [activeAgent, selectedAgentId, activeSessionId, setSelectedAgentId, setActiveSession],
+    [
+      activeAgent,
+      selectedAgentId,
+      activeSessionId,
+      setSelectedAgentId,
+      setSelectedTargetType,
+      setActiveSession,
+    ],
+  );
+
+  const handleSelectGroup = useCallback(
+    (group: AgentGroup) => {
+      if (activeTargetType === "agent_group" && activeGroup?.id === group.id)
+        return;
+      uiLogger.info("selectGroup", {
+        from: selectedGroupId,
+        to: group.id,
+        previousSessionId: activeSessionId,
+      });
+      setSelectedGroupId(group.id);
+      setSelectedTargetType("agent_group");
+      setActiveSession(null);
+    },
+    [
+      activeTargetType,
+      activeGroup,
+      selectedGroupId,
+      activeSessionId,
+      setSelectedGroupId,
+      setSelectedTargetType,
+      setActiveSession,
+    ],
   );
 
   const handleNewChat = useCallback(() => {
@@ -320,17 +432,27 @@ export function ChatWindow() {
     (session: ChatSession) => {
       // Sessions are bound 1:1 to an agent — picking a session from a
       // different agent implicitly switches the agent too.
-      if (activeAgent && session.agent_id !== activeAgent.id) {
+      if (session.target_type === "agent_group" && session.agent_group_id) {
+        setSelectedGroupId(session.agent_group_id);
+        setSelectedTargetType("agent_group");
+      } else if (activeAgent && session.agent_id !== activeAgent.id) {
         uiLogger.info("selectSession (cross-agent)", {
           from: activeAgent.id,
           toAgent: session.agent_id,
           toSession: session.id,
         });
         setSelectedAgentId(session.agent_id);
+        setSelectedTargetType("agent");
       }
       setActiveSession(session.id);
     },
-    [activeAgent, setSelectedAgentId, setActiveSession],
+    [
+      activeAgent,
+      setSelectedAgentId,
+      setSelectedGroupId,
+      setSelectedTargetType,
+      setActiveSession,
+    ],
   );
 
   const handleMinimize = useCallback(() => {
@@ -344,7 +466,15 @@ export function ChatWindow() {
   const isExpanded = useChatStore((s) => s.isExpanded);
 
   const windowRef = useRef<HTMLDivElement>(null);
-  const { renderWidth, renderHeight, isAtMax, boundsReady, isDragging, toggleExpand, startDrag } = useChatResize(windowRef);
+  const {
+    renderWidth,
+    renderHeight,
+    isAtMax,
+    boundsReady,
+    isDragging,
+    toggleExpand,
+    startDrag,
+  } = useChatResize(windowRef);
 
   // Show the list (vs empty state) as soon as there's anything to display —
   // a real message, or a pending task whose timeline will stream in.
@@ -404,6 +534,7 @@ export function ChatWindow() {
             // Use the full agent list (incl. archived) so historical
             // sessions can still resolve their avatar.
             agents={agents}
+            groups={groups}
             activeSessionId={activeSessionId}
             onSelectSession={handleSelectSession}
           />
@@ -481,7 +612,7 @@ export function ChatWindow() {
           ) : (
             <EmptyState
               hasSessions={sessions.length > 0}
-              agentName={activeAgent?.name}
+              agentName={activeTargetName}
               onPickPrompt={(text) => handleSend(text)}
             />
           )}
@@ -498,7 +629,10 @@ export function ChatWindow() {
           {noAgent ? (
             <NoAgentBanner />
           ) : (
-            <OfflineBanner agentName={activeAgent?.name} availability={availability} />
+            <OfflineBanner
+              agentName={activeAgent?.name}
+              availability={availability}
+            />
           )}
 
           {/* Input — disabled for legacy archived sessions; locked out entirely
@@ -509,14 +643,18 @@ export function ChatWindow() {
             isRunning={!!pendingTaskId}
             disabled={isSessionArchived}
             noAgent={noAgent}
-            agentName={activeAgent?.name}
+            agentName={activeTargetName}
             topSlot={<ContextAnchorCard />}
             leftAdornment={
-              <AgentDropdown
+              <TargetDropdown
                 agents={availableAgents}
+                groups={availableGroups}
                 activeAgent={activeAgent}
+                activeGroup={activeGroup}
+                activeTargetType={activeTargetType}
                 userId={user?.id}
-                onSelect={handleSelectAgent}
+                onSelectAgent={handleSelectAgent}
+                onSelectGroup={handleSelectGroup}
               />
             }
             rightAdornment={<ContextAnchorButton />}
@@ -532,16 +670,24 @@ export function ChatWindow() {
  * different agent = switch agent + start a fresh chat (session=null).
  * The current agent is marked with a check and not clickable.
  */
-function AgentDropdown({
+function TargetDropdown({
   agents,
+  groups,
   activeAgent,
+  activeGroup,
+  activeTargetType,
   userId,
-  onSelect,
+  onSelectAgent,
+  onSelectGroup,
 }: {
   agents: Agent[];
+  groups: AgentGroup[];
   activeAgent: Agent | null;
+  activeGroup: AgentGroup | null;
+  activeTargetType: "agent" | "agent_group";
   userId: string | undefined;
-  onSelect: (agent: Agent) => void;
+  onSelectAgent: (agent: Agent) => void;
+  onSelectGroup: (group: AgentGroup) => void;
 }) {
   // Split into the user's own agents and everyone else so the menu groups
   // them — matches the old AgentSelector layout.
@@ -555,24 +701,57 @@ function AgentDropdown({
     return { mine, others };
   }, [agents, userId]);
 
-  if (!activeAgent) {
-    return <span className="text-xs text-muted-foreground">No agents</span>;
+  if (!activeAgent && !activeGroup) {
+    return <span className="text-xs text-muted-foreground">No targets</span>;
   }
+  const activeTargetId =
+    activeTargetType === "agent_group" ? activeGroup?.id : activeAgent?.id;
+  const activeTargetName =
+    activeTargetType === "agent_group" ? activeGroup?.name : activeAgent?.name;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex items-center gap-1.5 rounded-md px-1.5 py-1 -ml-1 cursor-pointer outline-none transition-colors hover:bg-accent aria-expanded:bg-accent">
-        <ActorAvatar
-          actorType="agent"
-          actorId={activeAgent.id}
-          size={24}
-          enableHoverCard
-          showStatusDot
-        />
-        <span className="text-xs font-medium max-w-28 truncate">{activeAgent.name}</span>
+        {activeTargetId && (
+          <ActorAvatar
+            actorType={
+              activeTargetType === "agent_group" ? "agent_group" : "agent"
+            }
+            actorId={activeTargetId}
+            size={24}
+            enableHoverCard={activeTargetType === "agent"}
+            showStatusDot={activeTargetType === "agent"}
+          />
+        )}
+        <span className="text-xs font-medium max-w-28 truncate">
+          {activeTargetName}
+        </span>
         <ChevronDown className="size-3 text-muted-foreground shrink-0" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" className="max-h-80 w-auto max-w-64">
+      <DropdownMenuContent
+        align="start"
+        side="top"
+        className="max-h-80 w-auto max-w-64"
+      >
+        {groups.length > 0 && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Agent groups</DropdownMenuLabel>
+            {groups.map((group) => (
+              <GroupMenuItem
+                key={group.id}
+                group={group}
+                isCurrent={
+                  activeTargetType === "agent_group" &&
+                  group.id === activeGroup?.id
+                }
+                onSelect={onSelectGroup}
+              />
+            ))}
+          </DropdownMenuGroup>
+        )}
+        {groups.length > 0 && (mine.length > 0 || others.length > 0) && (
+          <DropdownMenuSeparator />
+        )}
         {mine.length > 0 && (
           <DropdownMenuGroup>
             <DropdownMenuLabel>My agents</DropdownMenuLabel>
@@ -580,8 +759,10 @@ function AgentDropdown({
               <AgentMenuItem
                 key={agent.id}
                 agent={agent}
-                isCurrent={agent.id === activeAgent.id}
-                onSelect={onSelect}
+                isCurrent={
+                  activeTargetType === "agent" && agent.id === activeAgent?.id
+                }
+                onSelect={onSelectAgent}
               />
             ))}
           </DropdownMenuGroup>
@@ -594,8 +775,10 @@ function AgentDropdown({
               <AgentMenuItem
                 key={agent.id}
                 agent={agent}
-                isCurrent={agent.id === activeAgent.id}
-                onSelect={onSelect}
+                isCurrent={
+                  activeTargetType === "agent" && agent.id === activeAgent?.id
+                }
+                onSelect={onSelectAgent}
               />
             ))}
           </DropdownMenuGroup>
@@ -627,7 +810,32 @@ function AgentMenuItem({
         showStatusDot
       />
       <span className="truncate flex-1">{agent.name}</span>
-      {isCurrent && <Check className="size-3.5 text-muted-foreground shrink-0" />}
+      {isCurrent && (
+        <Check className="size-3.5 text-muted-foreground shrink-0" />
+      )}
+    </DropdownMenuItem>
+  );
+}
+
+function GroupMenuItem({
+  group,
+  isCurrent,
+  onSelect,
+}: {
+  group: AgentGroup;
+  isCurrent: boolean;
+  onSelect: (group: AgentGroup) => void;
+}) {
+  return (
+    <DropdownMenuItem
+      onClick={() => onSelect(group)}
+      className="flex min-w-0 items-center gap-2"
+    >
+      <ActorAvatar actorType="agent_group" actorId={group.id} size={24} />
+      <span className="truncate flex-1">{group.name}</span>
+      {isCurrent && (
+        <Check className="size-3.5 text-muted-foreground shrink-0" />
+      )}
     </DropdownMenuItem>
   );
 }
@@ -642,19 +850,35 @@ function AgentMenuItem({
 function SessionDropdown({
   sessions,
   agents,
+  groups,
   activeSessionId,
   onSelectSession,
 }: {
   sessions: ChatSession[];
   agents: Agent[];
+  groups: AgentGroup[];
   activeSessionId: string | null;
   onSelectSession: (session: ChatSession) => void;
 }) {
   const wsId = useWorkspaceId();
-  const agentById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
+  const agentById = useMemo(
+    () => new Map(agents.map((a) => [a.id, a])),
+    [agents],
+  );
+  const groupById = useMemo(
+    () => new Map(groups.map((g) => [g.id, g])),
+    [groups],
+  );
   const activeSession = sessions.find((s) => s.id === activeSessionId);
   const title = activeSession?.title?.trim() || "New chat";
-  const triggerAgent = activeSession ? agentById.get(activeSession.agent_id) ?? null : null;
+  const triggerGroup =
+    activeSession?.target_type === "agent_group" && activeSession.agent_group_id
+      ? (groupById.get(activeSession.agent_group_id) ?? null)
+      : null;
+  const triggerAgent =
+    activeSession && !triggerGroup
+      ? (agentById.get(activeSession.agent_id) ?? null)
+      : null;
 
   // Aggregate "which sessions have an in-flight task right now". Reuses
   // the same workspace-scoped query the FAB consumes, so toggling the chat
@@ -681,7 +905,13 @@ function SessionDropdown({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex items-center gap-1.5 min-w-0 rounded-md px-1.5 py-1 transition-colors hover:bg-accent aria-expanded:bg-accent">
-        {triggerAgent && (
+        {triggerGroup ? (
+          <ActorAvatar
+            actorType="agent_group"
+            actorId={triggerGroup.id}
+            size={24}
+          />
+        ) : triggerAgent ? (
           <ActorAvatar
             actorType="agent"
             actorId={triggerAgent.id}
@@ -689,7 +919,7 @@ function SessionDropdown({
             enableHoverCard
             showStatusDot
           />
-        )}
+        ) : null}
         <span className="truncate text-sm font-medium">{title}</span>
         {otherSessionRunning ? (
           <span
@@ -706,7 +936,10 @@ function SessionDropdown({
         ) : null}
         <ChevronDown className="size-3 text-muted-foreground shrink-0" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 w-auto min-w-56 max-w-80">
+      <DropdownMenuContent
+        align="start"
+        className="max-h-80 w-auto min-w-56 max-w-80"
+      >
         {sessions.length === 0 ? (
           <div className="px-2 py-1.5 text-xs text-muted-foreground">
             No previous chats
@@ -714,7 +947,13 @@ function SessionDropdown({
         ) : (
           sessions.map((session) => {
             const isCurrent = session.id === activeSessionId;
-            const agent = agentById.get(session.agent_id) ?? null;
+            const group =
+              session.target_type === "agent_group" && session.agent_group_id
+                ? (groupById.get(session.agent_group_id) ?? null)
+                : null;
+            const agent = group
+              ? null
+              : (agentById.get(session.agent_id) ?? null);
             const isRunning = inFlightSessionIds.has(session.id);
             return (
               <DropdownMenuItem
@@ -722,7 +961,13 @@ function SessionDropdown({
                 onClick={() => onSelectSession(session)}
                 className="flex min-w-0 items-center gap-2"
               >
-                {agent ? (
+                {group ? (
+                  <ActorAvatar
+                    actorType="agent_group"
+                    actorId={group.id}
+                    size={24}
+                  />
+                ) : agent ? (
                   <ActorAvatar
                     actorType="agent"
                     actorId={agent.id}
@@ -755,7 +1000,9 @@ function SessionDropdown({
                     className="size-1.5 shrink-0 rounded-full bg-brand"
                   />
                 ) : null}
-                {isCurrent && <Check className="size-3.5 text-muted-foreground shrink-0" />}
+                {isCurrent && (
+                  <Check className="size-3.5 text-muted-foreground shrink-0" />
+                )}
               </DropdownMenuItem>
             );
           })

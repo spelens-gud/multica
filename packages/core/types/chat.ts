@@ -2,6 +2,8 @@ export interface ChatSession {
   id: string;
   workspace_id: string;
   agent_id: string;
+  agent_group_id: string | null;
+  target_type: "agent" | "agent_group";
   creator_id: string;
   title: string;
   status: "active" | "archived";

@@ -27,7 +27,14 @@ const {
   mockRecentItems: { current: [] as Array<{ id: string; visitedAt: number }> },
   mockAllIssues: { current: [] as Array<Record<string, unknown>> },
   mockSetTheme: vi.fn(),
-  mockTheme: { current: "system" as "light" | "dark" | "system" },
+  mockTheme: {
+    current: "system" as
+      | "light"
+      | "dark"
+      | "system"
+      | "catppuccin-light"
+      | "catppuccin-dark",
+  },
   mockPathname: { current: "/ws-test/issues" as string },
   mockGetShareableUrl: vi.fn((p: string) => `https://app.multica/${p}`),
   mockWorkspaces: {

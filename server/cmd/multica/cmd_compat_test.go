@@ -27,6 +27,14 @@ func TestLegacyCompatibilityCommandsRemainAvailable(t *testing.T) {
 			t.Fatalf("expected config set command to exist: %v", err)
 		}
 	})
+
+	t.Run("session runtime commands are available", func(t *testing.T) {
+		for _, args := range [][]string{{"create"}, {"history"}, {"send"}, {"report"}, {"inbox"}, {"spawn"}} {
+			if _, _, err := sessionCmd.Find(args); err != nil {
+				t.Fatalf("expected session %s command to exist: %v", args[0], err)
+			}
+		}
+	})
 }
 
 func TestRunConfigSetPersistsValues(t *testing.T) {

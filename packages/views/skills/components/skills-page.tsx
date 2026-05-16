@@ -27,8 +27,17 @@ import {
 import { runtimeListOptions } from "@multica/core/runtimes";
 import { Button } from "@multica/ui/components/ui/button";
 import { DataTable } from "@multica/ui/components/ui/data-table";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@multica/ui/components/ui/empty";
 import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@multica/ui/components/ui/toggle-group";
 import {
   Tooltip,
   TooltipContent,
@@ -126,27 +135,28 @@ function CardToolbar({
           className="h-8 w-64 pl-8 text-sm"
         />
       </div>
-      {SCOPES.map((s) => (
+      <ToggleGroup
+        value={[filter]}
+        onValueChange={(next) => {
+          if (next[0]) setFilter(next[0] as FilterKey);
+        }}
+        variant="outline"
+        size="sm"
+        spacing={2}
+      >
+        {SCOPES.map((s) => (
         <Tooltip key={s.value}>
           <TooltipTrigger
             render={
-              <Button
-                variant="outline"
-                size="sm"
-                className={
-                  filter === s.value
-                    ? "bg-accent text-accent-foreground hover:bg-accent/80"
-                    : "text-muted-foreground"
-                }
-                onClick={() => setFilter(s.value)}
-              >
+              <ToggleGroupItem value={s.value} className="px-2.5">
                 {s.label}
-              </Button>
+              </ToggleGroupItem>
             }
           />
           <TooltipContent side="bottom">{s.description}</TooltipContent>
         </Tooltip>
-      ))}
+        ))}
+      </ToggleGroup>
     </div>
   );
 }
@@ -157,20 +167,24 @@ function CardToolbar({
 
 function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-        <BookOpen className="h-6 w-6 text-muted-foreground" />
-      </div>
-      <h2 className="mt-4 text-base font-semibold">No skills yet</h2>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        Create your first skill, import one from a URL, or copy one from a
-        connected runtime — and every agent in the workspace can use it.
-      </p>
-      <Button type="button" onClick={onCreate} size="sm" className="mt-5">
-        <Plus className="h-3 w-3" />
-        New skill
-      </Button>
-    </div>
+    <Empty className="border-0">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <BookOpen />
+        </EmptyMedia>
+        <EmptyTitle>No skills yet</EmptyTitle>
+        <EmptyDescription>
+          Create your first skill, import one from a URL, or copy one from a
+          connected runtime — and every agent in the workspace can use it.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button type="button" onClick={onCreate} size="sm">
+          <Plus data-icon="inline-start" />
+          New skill
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }
 
@@ -406,16 +420,20 @@ export default function SkillsPage() {
               setFilter={setFilter}
             />
             {filtered.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-16 text-center text-muted-foreground">
-                <Search className="h-8 w-8 text-muted-foreground/40" />
-                <p className="text-sm">No matches</p>
-                <p className="max-w-xs text-xs">
+              <Empty className="border-0">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Search />
+                  </EmptyMedia>
+                  <EmptyTitle>No matches</EmptyTitle>
+                  <EmptyDescription>
                   {search
                     ? `No skills match "${search}"${filter !== "all" ? " in this filter" : ""}.`
                     : "No skills match this filter."}{" "}
                   Try a different query.
-                </p>
-              </div>
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ) : (
               <DataTable
                 table={table}

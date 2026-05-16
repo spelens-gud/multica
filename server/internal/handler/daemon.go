@@ -993,6 +993,7 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 			Name:         agent.Name,
 			Instructions: agent.Instructions,
 			Skills:       skills,
+			ProfileFiles: h.listAgentProfileFilesForClaim(r.Context(), agent.WorkspaceID, agent.ID),
 			CustomEnv:    customEnv,
 			CustomArgs:   customArgs,
 			McpConfig:    mcpConfig,
@@ -1191,6 +1192,8 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 	// prompt come from the task's context JSONB. Resolve workspace from
 	// there so the isolation check below has something to compare.
 	hasQuickCreate := false
+	hasSubagent := false
+	hasAgentGroup := false
 	if task.Context != nil && !task.IssueID.Valid && !task.ChatSessionID.Valid && !task.AutopilotRunID.Valid {
 		var qc service.QuickCreateContext
 		if json.Unmarshal(task.Context, &qc) == nil && qc.Type == service.QuickCreateContextType {
@@ -1198,6 +1201,38 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 			resp.QuickCreatePrompt = qc.Prompt
 			resp.WorkspaceID = qc.WorkspaceID
 			if ws, err := h.Queries.GetWorkspace(r.Context(), parseUUID(qc.WorkspaceID)); err == nil && ws.Repos != nil {
+				var repos []RepoData
+				if json.Unmarshal(ws.Repos, &repos) == nil && len(repos) > 0 {
+					resp.Repos = repos
+				}
+			}
+		}
+	}
+	if task.Context != nil {
+		var gc service.AgentGroupThreadContext
+		if json.Unmarshal(task.Context, &gc) == nil && gc.Type == service.AgentGroupThreadContextType {
+			hasAgentGroup = true
+			resp.GroupID = gc.GroupID
+			resp.GroupThreadID = gc.GroupThreadID
+			resp.GroupPrompt = gc.Prompt
+			resp.GroupTimeoutSeconds = gc.TimeoutSeconds
+			resp.WorkspaceID = gc.WorkspaceID
+			if ws, err := h.Queries.GetWorkspace(r.Context(), parseUUID(gc.WorkspaceID)); err == nil && ws.Repos != nil {
+				var repos []RepoData
+				if json.Unmarshal(ws.Repos, &repos) == nil && len(repos) > 0 {
+					resp.Repos = repos
+				}
+			}
+		}
+		var sc service.SubagentContext
+		if json.Unmarshal(task.Context, &sc) == nil && sc.Type == service.SubagentContextType {
+			hasSubagent = true
+			resp.SubagentPrompt = sc.Prompt
+			resp.SourceAgentID = sc.SourceAgentID
+			resp.SourceSessionID = sc.SourceSessionID
+			resp.SubagentTimeoutSeconds = sc.TimeoutSeconds
+			resp.WorkspaceID = sc.WorkspaceID
+			if ws, err := h.Queries.GetWorkspace(r.Context(), parseUUID(sc.WorkspaceID)); err == nil && ws.Repos != nil {
 				var repos []RepoData
 				if json.Unmarshal(ws.Repos, &repos) == nil && len(repos) > 0 {
 					resp.Repos = repos
@@ -1225,6 +1260,8 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 			"has_chat", task.ChatSessionID.Valid,
 			"has_autopilot_run", task.AutopilotRunID.Valid,
 			"has_quick_create", hasQuickCreate,
+			"has_subagent", hasSubagent,
+			"has_agent_group", hasAgentGroup,
 		)
 		if _, cerr := h.TaskService.CancelTask(r.Context(), task.ID); cerr != nil {
 			slog.Error("task claim: cancel after workspace check failed",
@@ -1700,8 +1737,12 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 // Verifies the task belongs to the caller's workspace.
 func (h *Handler) ListTaskMessagesByUser(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskId")
+	taskUUID, ok := parseUUIDOrBadRequest(w, taskID, "task_id")
+	if !ok {
+		return
+	}
 
-	task, err := h.Queries.GetAgentTask(r.Context(), parseUUID(taskID))
+	task, err := h.Queries.GetAgentTask(r.Context(), taskUUID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
@@ -1725,11 +1766,11 @@ func (h *Handler) ListTaskMessagesByUser(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		messages, queryErr = h.Queries.ListTaskMessagesSince(r.Context(), db.ListTaskMessagesSinceParams{
-			TaskID: parseUUID(taskID),
+			TaskID: taskUUID,
 			Seq:    int32(sinceSeq),
 		})
 	} else {
-		messages, queryErr = h.Queries.ListTaskMessages(r.Context(), parseUUID(taskID))
+		messages, queryErr = h.Queries.ListTaskMessages(r.Context(), taskUUID)
 	}
 	if queryErr != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list task messages")
@@ -1757,6 +1798,161 @@ func (h *Handler) ListTaskMessagesByUser(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// StreamTaskMessagesByUser streams task messages using the SSE wire format.
+// The frontend uses this for token-by-header clients as well as cookie-auth
+// clients, so this endpoint intentionally mirrors ListTaskMessagesByUser's
+// workspace authorization and emits the same TaskMessagePayload shape.
+func (h *Handler) StreamTaskMessagesByUser(w http.ResponseWriter, r *http.Request) {
+	taskID := chi.URLParam(r, "taskId")
+	taskUUID, ok := parseUUIDOrBadRequest(w, taskID, "task_id")
+	if !ok {
+		return
+	}
+
+	task, err := h.Queries.GetAgentTask(r.Context(), taskUUID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+
+	wsID := h.TaskService.ResolveTaskWorkspaceID(r.Context(), task)
+	if wsID == "" || wsID != middleware.WorkspaceIDFromContext(r.Context()) {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+
+	sinceSeq := -1
+	if sinceStr := r.URL.Query().Get("since"); sinceStr != "" {
+		parsed, parseErr := strconv.Atoi(sinceStr)
+		if parseErr != nil {
+			writeError(w, http.StatusBadRequest, "invalid since parameter")
+			return
+		}
+		sinceSeq = parsed
+	}
+
+	headers := w.Header()
+	headers.Set("Content-Type", "text/event-stream")
+	headers.Set("Cache-Control", "no-cache, no-transform")
+	headers.Set("Connection", "keep-alive")
+	headers.Set("X-Accel-Buffering", "no")
+
+	emit := func(event string, payload any) error {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+			return err
+		}
+		flusher.Flush()
+		return nil
+	}
+	heartbeat := func() error {
+		if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+			return err
+		}
+		flusher.Flush()
+		return nil
+	}
+
+	taskStatus := task.Status
+	_ = emit("task.ready", map[string]any{
+		"task_id": taskID,
+		"status":  taskStatus,
+	})
+
+	sendPending := func() (bool, error) {
+		messages, queryErr := h.Queries.ListTaskMessagesSince(r.Context(), db.ListTaskMessagesSinceParams{
+			TaskID: taskUUID,
+			Seq:    int32(sinceSeq),
+		})
+		if queryErr != nil {
+			return false, queryErr
+		}
+		for _, m := range messages {
+			payload := taskMessagePayload(taskID, task, m)
+			if err := emit("task.message", payload); err != nil {
+				return false, err
+			}
+			if int(m.Seq) > sinceSeq {
+				sinceSeq = int(m.Seq)
+			}
+		}
+
+		latest, taskErr := h.Queries.GetAgentTask(r.Context(), taskUUID)
+		if taskErr != nil {
+			return false, taskErr
+		}
+		taskStatus = latest.Status
+		if isTerminalTaskStatus(taskStatus) {
+			if err := emit("task.done", map[string]any{
+				"task_id": taskID,
+				"status":  taskStatus,
+			}); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+
+	if done, err := sendPending(); err != nil || done {
+		return
+	}
+
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	keepalive := time.NewTicker(15 * time.Second)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			done, err := sendPending()
+			if err != nil || done {
+				return
+			}
+		case <-keepalive.C:
+			if err := heartbeat(); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func taskMessagePayload(taskID string, task db.AgentTaskQueue, m db.TaskMessage) protocol.TaskMessagePayload {
+	var input map[string]any
+	if m.Input != nil {
+		json.Unmarshal(m.Input, &input)
+	}
+	return protocol.TaskMessagePayload{
+		TaskID:  taskID,
+		IssueID: uuidToString(task.IssueID),
+		Seq:     int(m.Seq),
+		Type:    m.Type,
+		Tool:    m.Tool.String,
+		Content: m.Content.String,
+		Input:   input,
+		Output:  m.Output.String,
+	}
+}
+
+func isTerminalTaskStatus(status string) bool {
+	return status == "completed" || status == "failed" || status == "cancelled"
 }
 
 // GetIssueUsage returns aggregated token usage for all tasks belonging to an issue.

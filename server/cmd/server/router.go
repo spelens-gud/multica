@@ -213,6 +213,18 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/heartbeat", h.DaemonHeartbeat)
 		r.Get("/ws", h.DaemonWebSocket)
 		r.Get("/workspaces/{workspaceId}/repos", h.GetDaemonWorkspaceRepos)
+		r.Post("/workspaces/{workspaceId}/agents/{agentId}/workspace/materialization-report", h.ReportAgentWorkspaceMaterialization)
+		r.Get("/workspaces/{workspaceId}/agents/{agentId}/session-messages/queued", h.ListQueuedDaemonAgentSessionMessages)
+		r.Post("/workspaces/{workspaceId}/agents/{agentId}/session-messages/{messageId}/delivered", h.MarkDaemonAgentSessionMessageDelivered)
+		r.Route("/workspaces/{workspaceId}/agent-sessions", func(r chi.Router) {
+			r.Post("/", h.CreateDaemonAgentSession)
+			r.Route("/{sessionId}", func(r chi.Router) {
+				r.Get("/", h.GetDaemonAgentSession)
+				r.Get("/messages", h.ListDaemonAgentSessionMessages)
+				r.Post("/messages", h.SendDaemonAgentSessionMessage)
+				r.Post("/spawn", h.SpawnDaemonAgentSession)
+			})
+		})
 
 		r.Post("/runtimes/{runtimeId}/tasks/claim", h.ClaimTaskByRuntime)
 		r.Get("/runtimes/{runtimeId}/tasks/pending", h.ListPendingTasksByRuntime)
@@ -264,6 +276,55 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/members", h.ListMembersWithUser)
 					r.Post("/leave", h.LeaveWorkspace)
 					r.Get("/invitations", h.ListWorkspaceInvitations)
+					r.Route("/agents/{agentId}/profile-files", func(r chi.Router) {
+						r.Get("/", h.ListAgentProfileFiles)
+						r.Get("/{fileName}/revisions", h.ListAgentProfileFileRevisions)
+						r.Post("/{fileName}/revisions/{revisionId}/restore", h.RestoreAgentProfileFileRevision)
+						r.Get("/{fileName}", h.GetAgentProfileFile)
+						r.Put("/{fileName}", h.UpsertAgentProfileFile)
+					})
+					r.Get("/agents/{agentId}/workspace", h.GetAgentWorkspace)
+					r.Route("/agent-groups", func(r chi.Router) {
+						r.Get("/", h.ListAgentGroups)
+						r.Post("/", h.CreateAgentGroup)
+						r.Route("/{groupId}", func(r chi.Router) {
+							r.Get("/", h.GetAgentGroup)
+							r.Put("/", h.UpdateAgentGroup)
+							r.Patch("/", h.UpdateAgentGroup)
+							r.Post("/archive", h.ArchiveAgentGroup)
+							r.Get("/members", h.ListAgentGroupMembers)
+							r.Put("/members", h.UpsertAgentGroupMember)
+							r.Delete("/members/{agentId}", h.DeleteAgentGroupMember)
+							r.Get("/links", h.ListAgentGroupLinks)
+							r.Put("/links", h.UpsertAgentGroupLink)
+							r.Delete("/links/{targetGroupId}", h.DeleteAgentGroupLink)
+						})
+					})
+					r.Route("/agent-group-threads", func(r chi.Router) {
+						r.Get("/", h.ListAgentGroupThreads)
+						r.Post("/", h.CreateAgentGroupThread)
+						r.Route("/{threadId}", func(r chi.Router) {
+							r.Get("/", h.GetAgentGroupThread)
+							r.Delete("/", h.DeleteAgentGroupThread)
+							r.Post("/start", h.StartAgentGroupThread)
+							r.Post("/complete", h.CompleteAgentGroupThread)
+							r.Post("/delegate", h.DelegateAgentGroupThread)
+							r.Get("/delegations", h.ListAgentGroupThreadDelegations)
+							r.Get("/messages", h.ListAgentGroupMessages)
+							r.Post("/messages", h.CreateAgentGroupMessage)
+						})
+					})
+					r.Post("/agent-delegations/{delegationId}/cancel", h.CancelAgentDelegation)
+					r.Route("/agent-sessions", func(r chi.Router) {
+						r.Get("/", h.ListAgentSessions)
+						r.Post("/", h.CreateAgentSession)
+						r.Route("/{sessionId}", func(r chi.Router) {
+							r.Get("/", h.GetAgentSession)
+							r.Get("/messages", h.ListAgentSessionMessages)
+							r.Post("/messages", h.SendAgentSessionMessage)
+							r.Post("/spawn", h.SpawnAgentSession)
+						})
+					})
 				})
 				// Admin-level access
 				r.Group(func(r chi.Router) {
@@ -337,6 +398,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 			// Task messages (user-facing, not daemon auth)
 			r.Get("/api/tasks/{taskId}/messages", h.ListTaskMessagesByUser)
+			r.Get("/api/tasks/{taskId}/events", h.StreamTaskMessagesByUser)
 
 			// Labels
 			r.Route("/api/labels", func(r chi.Router) {
@@ -415,8 +477,60 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/tasks", h.ListAgentTasks)
 					r.Get("/skills", h.ListAgentSkills)
 					r.Put("/skills", h.SetAgentSkills)
+					r.Get("/workspace", h.GetAgentWorkspace)
+					r.Route("/profile-files", func(r chi.Router) {
+						r.Get("/", h.ListAgentProfileFiles)
+						r.Get("/{fileName}/revisions", h.ListAgentProfileFileRevisions)
+						r.Post("/{fileName}/revisions/{revisionId}/restore", h.RestoreAgentProfileFileRevision)
+						r.Get("/{fileName}", h.GetAgentProfileFile)
+						r.Put("/{fileName}", h.UpsertAgentProfileFile)
+					})
 				})
 			})
+
+			r.Route("/api/agent-sessions", func(r chi.Router) {
+				r.Get("/", h.ListAgentSessions)
+				r.Post("/", h.CreateAgentSession)
+				r.Route("/{sessionId}", func(r chi.Router) {
+					r.Get("/", h.GetAgentSession)
+					r.Get("/messages", h.ListAgentSessionMessages)
+					r.Post("/messages", h.SendAgentSessionMessage)
+					r.Post("/spawn", h.SpawnAgentSession)
+				})
+			})
+
+			r.Route("/api/agent-groups", func(r chi.Router) {
+				r.Get("/", h.ListAgentGroups)
+				r.Post("/", h.CreateAgentGroup)
+				r.Route("/{groupId}", func(r chi.Router) {
+					r.Get("/", h.GetAgentGroup)
+					r.Put("/", h.UpdateAgentGroup)
+					r.Patch("/", h.UpdateAgentGroup)
+					r.Post("/archive", h.ArchiveAgentGroup)
+					r.Get("/members", h.ListAgentGroupMembers)
+					r.Put("/members", h.UpsertAgentGroupMember)
+					r.Delete("/members/{agentId}", h.DeleteAgentGroupMember)
+					r.Get("/links", h.ListAgentGroupLinks)
+					r.Put("/links", h.UpsertAgentGroupLink)
+					r.Delete("/links/{targetGroupId}", h.DeleteAgentGroupLink)
+				})
+			})
+
+			r.Route("/api/agent-group-threads", func(r chi.Router) {
+				r.Get("/", h.ListAgentGroupThreads)
+				r.Post("/", h.CreateAgentGroupThread)
+				r.Route("/{threadId}", func(r chi.Router) {
+					r.Get("/", h.GetAgentGroupThread)
+					r.Delete("/", h.DeleteAgentGroupThread)
+					r.Post("/start", h.StartAgentGroupThread)
+					r.Post("/complete", h.CompleteAgentGroupThread)
+					r.Post("/delegate", h.DelegateAgentGroupThread)
+					r.Get("/delegations", h.ListAgentGroupThreadDelegations)
+					r.Get("/messages", h.ListAgentGroupMessages)
+					r.Post("/messages", h.CreateAgentGroupMessage)
+				})
+			})
+			r.Post("/api/agent-delegations/{delegationId}/cancel", h.CancelAgentDelegation)
 
 			// Skills
 			r.Route("/api/skills", func(r chi.Router) {

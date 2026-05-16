@@ -16,6 +16,7 @@ import type {
   ProjectResource,
 } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
 import {
   Popover,
   PopoverContent,
@@ -74,15 +75,18 @@ export function ProjectResourcesSection({ projectId }: { projectId: string }) {
 
   return (
     <div>
-      <button
-        className={`flex w-full items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors mb-2 hover:bg-accent/70 ${open ? "" : "text-muted-foreground hover:text-foreground"}`}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={`mb-2 h-7 w-full justify-start px-2 text-xs ${open ? "" : "text-muted-foreground hover:text-foreground"}`}
         onClick={() => setOpen(!open)}
       >
         Resources
         <ChevronRight
           className={`!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
         />
-      </button>
+      </Button>
       {open && (
         <div className="pl-2 space-y-1.5">
           {resources.length === 0 && (
@@ -194,14 +198,16 @@ function ResourceRow({
           />
           <TooltipContent side="top">{ref.url}</TooltipContent>
         </Tooltip>
-        <button
+        <Button
           type="button"
           onClick={onRemove}
-          className="opacity-0 group-hover:opacity-100 transition-opacity rounded-sm p-0.5 hover:bg-accent"
+          variant="ghost"
+          size="icon"
+          className="size-5 opacity-0 transition-opacity group-hover:opacity-100"
           title="Remove"
         >
           <Trash2 className="size-3 text-muted-foreground" />
-        </button>
+        </Button>
       </div>
     );
   }
@@ -210,14 +216,16 @@ function ResourceRow({
       <span className="truncate flex-1">
         {resource.label || resource.resource_type}
       </span>
-      <button
+      <Button
         type="button"
         onClick={onRemove}
-        className="rounded-sm p-0.5 hover:bg-accent"
+        variant="ghost"
+        size="icon"
+        className="size-5"
         title="Remove"
       >
         <Trash2 className="size-3" />
-      </button>
+      </Button>
     </div>
   );
 }
@@ -243,12 +251,12 @@ function CustomRepoForm({
   };
   return (
     <form onSubmit={handle} className="flex items-center gap-1.5 pt-1 border-t">
-      <input
+      <Input
         type="url"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         placeholder="https://github.com/owner/repo"
-        className="flex-1 bg-transparent text-xs px-2 py-1 outline-none placeholder:text-muted-foreground"
+        className="h-7 flex-1 text-xs"
       />
       <Button
         type="submit"

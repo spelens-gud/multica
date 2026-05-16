@@ -1,144 +1,407 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
+import {
+  Laptop,
+  Moon,
+  RotateCcw,
+  Sun,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  type AppearanceMode,
+  type AppearanceSettings,
+  type AppearanceThemeId,
+  defaultAppearanceSettings,
+  getAppearancePreset,
+  appearanceThemePresets,
+  readAppearanceSettings,
+  writeAppearanceSettings,
+} from "@multica/ui/components/common/appearance-config";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
-import { cn } from "@multica/ui/lib/utils";
+import { Button } from "@multica/ui/components/ui/button";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle,
+} from "@multica/ui/components/ui/field";
+import { Input } from "@multica/ui/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
+import { Slider } from "@multica/ui/components/ui/slider";
+import { Switch } from "@multica/ui/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@multica/ui/components/ui/toggle-group";
 
-const LIGHT_COLORS = {
-  titleBar: "#e8e8e8",
-  content: "#ffffff",
-  sidebar: "#f4f4f5",
-  bar: "#e4e4e7",
-  barMuted: "#d4d4d8",
-};
+type Scheme = "light" | "dark";
 
-const DARK_COLORS = {
-  titleBar: "#333338",
-  content: "#27272a",
-  sidebar: "#1e1e21",
-  bar: "#3f3f46",
-  barMuted: "#52525b",
-};
+const modeOptions: {
+  value: AppearanceMode;
+  label: string;
+  icon: LucideIcon;
+}[] = [
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+  { value: "system", label: "System", icon: Laptop },
+];
 
-function WindowMockup({
-  variant,
-  className,
-}: {
-  variant: "light" | "dark";
-  className?: string;
-}) {
-  const colors = variant === "light" ? LIGHT_COLORS : DARK_COLORS;
+function currentScheme(mode: AppearanceMode, resolvedTheme: string | undefined): Scheme {
+  if (mode === "system") return resolvedTheme === "dark" ? "dark" : "light";
+  return mode;
+}
+
+function activeTheme(settings: AppearanceSettings, scheme: Scheme) {
+  return scheme === "dark" ? settings.darkChromeTheme : settings.lightChromeTheme;
+}
+
+function updateActiveTheme(
+  settings: AppearanceSettings,
+  scheme: Scheme,
+  updater: (theme: AppearanceSettings["lightChromeTheme"]) => AppearanceSettings["lightChromeTheme"],
+): AppearanceSettings {
+  return scheme === "dark"
+    ? { ...settings, darkChromeTheme: updater(settings.darkChromeTheme) }
+    : { ...settings, lightChromeTheme: updater(settings.lightChromeTheme) };
+}
+
+function CodePreview({ settings, scheme }: { settings: AppearanceSettings; scheme: Scheme }) {
+  const theme = activeTheme(settings, scheme);
+  const removed = scheme === "light" ? "#f2c6cc" : "#4d2b36";
+  const added = scheme === "light" ? "#d6ead3" : "#2d4634";
 
   return (
-    <div className={cn("flex h-full w-full flex-col", className)}>
-      {/* Title bar */}
-      <div
-        className="flex items-center gap-[3px] px-2 py-1.5"
-        style={{ backgroundColor: colors.titleBar }}
-      >
-        <span className="size-[6px] rounded-full bg-[#ff5f57]" />
-        <span className="size-[6px] rounded-full bg-[#febc2e]" />
-        <span className="size-[6px] rounded-full bg-[#28c840]" />
-      </div>
-      {/* Content area */}
-      <div
-        className="flex flex-1"
-        style={{ backgroundColor: colors.content }}
-      >
-        {/* Sidebar */}
-        <div
-          className="w-[30%] space-y-1 p-2"
-          style={{ backgroundColor: colors.sidebar }}
-        >
-          <div
-            className="h-1 w-3/4 rounded-full"
-            style={{ backgroundColor: colors.bar }}
-          />
-          <div
-            className="h-1 w-1/2 rounded-full"
-            style={{ backgroundColor: colors.bar }}
-          />
+    <div
+      className="overflow-hidden rounded-lg border border-border"
+      style={{ backgroundColor: theme.surface, color: theme.ink }}
+    >
+      <div className="grid grid-cols-2 text-xs">
+        <div className="min-w-0 border-r border-border">
+          <div className="flex h-8 items-center gap-3 px-4 font-mono">
+            <span className="text-muted-foreground">1</span>
+            <span>
+              <span style={{ color: theme.accent }}>const</span>{" "}
+              themePreview:{" "}
+              <span style={{ color: scheme === "light" ? "#df8e1d" : "#fab387" }}>
+                ThemeConfig
+              </span>{" "}
+              =
+            </span>
+          </div>
+          <div className="flex h-8 items-center gap-3 px-4 font-mono" style={{ backgroundColor: removed }}>
+            <span style={{ color: theme.semanticColors.diffRemoved }}>2</span>
+            <span>
+              surface: <span style={{ color: theme.semanticColors.diffAdded }}>"sidebar"</span>,
+            </span>
+          </div>
+          <div className="flex h-8 items-center gap-3 px-4 font-mono" style={{ backgroundColor: removed }}>
+            <span style={{ color: theme.semanticColors.diffRemoved }}>3</span>
+            <span>
+              accent: <span style={{ color: theme.semanticColors.diffAdded }}>"{theme.accent}"</span>,
+            </span>
+          </div>
         </div>
-        {/* Main */}
-        <div className="flex-1 space-y-1.5 p-2">
-          <div
-            className="h-1.5 w-4/5 rounded-full"
-            style={{ backgroundColor: colors.bar }}
-          />
-          <div
-            className="h-1 w-full rounded-full"
-            style={{ backgroundColor: colors.barMuted }}
-          />
-          <div
-            className="h-1 w-3/5 rounded-full"
-            style={{ backgroundColor: colors.barMuted }}
-          />
+        <div className="min-w-0">
+          <div className="flex h-8 items-center gap-3 px-4 font-mono">
+            <span className="text-muted-foreground">1</span>
+            <span>
+              <span style={{ color: theme.accent }}>const</span>{" "}
+              themePreview:{" "}
+              <span style={{ color: scheme === "light" ? "#df8e1d" : "#fab387" }}>
+                ThemeConfig
+              </span>{" "}
+              =
+            </span>
+          </div>
+          <div className="flex h-8 items-center gap-3 px-4 font-mono" style={{ backgroundColor: added }}>
+            <span style={{ color: theme.semanticColors.diffAdded }}>2</span>
+            <span>
+              surface: <span style={{ color: theme.semanticColors.diffAdded }}>"sidebar-elevated"</span>,
+            </span>
+          </div>
+          <div className="flex h-8 items-center gap-3 px-4 font-mono" style={{ backgroundColor: added }}>
+            <span style={{ color: theme.semanticColors.diffAdded }}>3</span>
+            <span>
+              contrast: <span style={{ color: theme.semanticColors.diffRemoved }}>{theme.contrast}</span>,
+            </span>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-const themeOptions = [
-  { value: "light" as const, label: "Light" },
-  { value: "dark" as const, label: "Dark" },
-  { value: "system" as const, label: "System" },
-];
+function ColorField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field orientation="horizontal" className="border-t border-border px-4 py-3">
+      <FieldTitle>{label}</FieldTitle>
+      <label className="flex h-8 items-center gap-2 rounded-lg border border-input bg-background px-2">
+        <input
+          aria-label={label}
+          type="color"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="size-4 rounded-full border-0 bg-transparent p-0"
+        />
+        <span className="min-w-0 flex-1 font-mono text-xs text-muted-foreground">{value.toUpperCase()}</span>
+      </label>
+    </Field>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field orientation="horizontal" className="border-t border-border px-4 py-3">
+      <FieldTitle>{label}</FieldTitle>
+      <Input value={value} onChange={(event) => onChange(event.target.value)} className="h-8" />
+    </Field>
+  );
+}
+
+function SettingRow({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Field orientation="horizontal" className="border-t border-border px-4 py-3">
+      <FieldContent>
+        <FieldLabel>{title}</FieldLabel>
+        {description ? <FieldDescription className="text-xs">{description}</FieldDescription> : null}
+      </FieldContent>
+      {children}
+    </Field>
+  );
+}
 
 export function AppearanceTab() {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [settings, setSettings] = useState<AppearanceSettings>(() => readAppearanceSettings());
+  const scheme = currentScheme(settings.mode, resolvedTheme);
+  const theme = activeTheme(settings, scheme);
+  const activeThemeId = scheme === "dark" ? settings.darkThemeId : settings.lightThemeId;
+
+  const presetOptions = useMemo(() => appearanceThemePresets, []);
+
+  useEffect(() => {
+    setTheme(settings.mode);
+    writeAppearanceSettings(settings);
+  }, [settings, setTheme]);
+
+  const commit = (next: AppearanceSettings) => {
+    setSettings(next);
+  };
+
+  const setMode = (mode: AppearanceMode) => {
+    commit({ ...settings, mode });
+  };
+
+  const setPreset = (id: AppearanceThemeId) => {
+    const preset = getAppearancePreset(id);
+    commit(
+      scheme === "dark"
+        ? { ...settings, darkThemeId: id, darkChromeTheme: preset.dark }
+        : { ...settings, lightThemeId: id, lightChromeTheme: preset.light },
+    );
+  };
+
+  const updateTheme = (updater: (theme: typeof settings.lightChromeTheme) => typeof settings.lightChromeTheme) => {
+    commit(updateActiveTheme(settings, scheme, updater));
+  };
 
   return (
-    <div className="space-y-8">
-      <section className="space-y-4">
-        <h2 className="text-sm font-semibold">Theme</h2>
-        <div className="flex gap-6" role="radiogroup" aria-label="Theme">
-          {themeOptions.map((opt) => {
-            const active = theme === opt.value;
-            return (
-              <button
-                key={opt.value}
-                role="radio"
-                aria-checked={active}
-                aria-label={`Select ${opt.label} theme`}
-                onClick={() => setTheme(opt.value)}
-                className="group flex flex-col items-center gap-2"
+    <div className="max-w-3xl space-y-4">
+      <section className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="flex items-start justify-between gap-4 px-4 py-4">
+          <div>
+            <h2 className="text-sm font-semibold">Theme</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Use light, dark, or match system settings.</p>
+          </div>
+          <ToggleGroup
+            value={[settings.mode]}
+            onValueChange={(next) => {
+              if (next[0]) setMode(next[0] as AppearanceMode);
+            }}
+            variant="outline"
+            size="sm"
+            spacing={2}
+          >
+            {modeOptions.map((option) => {
+              const Icon = option.icon;
+              return (
+                <ToggleGroupItem
+                  key={option.value}
+                  value={option.value}
+                  className="gap-1.5 px-3"
+                >
+                  <Icon className="size-4" />
+                  {option.label}
+                </ToggleGroupItem>
+              );
+            })}
+          </ToggleGroup>
+        </div>
+        <div className="px-4 pb-4">
+          <CodePreview settings={settings} scheme={scheme} />
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold">{scheme === "dark" ? "Dark Theme" : "Light Theme"}</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">Codex-style chrome and code appearance.</p>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              void navigator.clipboard.writeText(JSON.stringify(theme, null, 2));
+            }}
+          >
+            Copy Theme
+          </Button>
+          <Select
+            value={activeThemeId}
+            onValueChange={(value) => setPreset(value as AppearanceThemeId)}
+          >
+            <SelectTrigger className="w-48">
+              <SelectValue placeholder="Select theme" />
+            </SelectTrigger>
+            <SelectContent align="end" alignItemWithTrigger>
+              <SelectGroup>
+                {presetOptions.map((preset) => (
+                  <SelectItem key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <ColorField label="Accent" value={theme.accent} onChange={(accent) => updateTheme((t) => ({ ...t, accent }))} />
+        <ColorField label="Background" value={theme.surface} onChange={(surface) => updateTheme((t) => ({ ...t, surface }))} />
+        <ColorField label="Foreground" value={theme.ink} onChange={(ink) => updateTheme((t) => ({ ...t, ink }))} />
+        <TextField
+          label="UI Font"
+          value={theme.fonts.ui}
+          onChange={(ui) => updateTheme((t) => ({ ...t, fonts: { ...t.fonts, ui } }))}
+        />
+        <TextField
+          label="Code Font"
+          value={theme.fonts.code}
+          onChange={(code) => updateTheme((t) => ({ ...t, fonts: { ...t.fonts, code } }))}
+        />
+        <SettingRow title="Translucent sidebar">
+          <Switch checked={!theme.opaqueWindows} onCheckedChange={(checked) => updateTheme((t) => ({ ...t, opaqueWindows: !checked }))} />
+        </SettingRow>
+        <SettingRow title="Contrast">
+          <div className="flex w-56 items-center gap-3">
+            <Slider
+              value={[theme.contrast]}
+              min={30}
+              max={80}
+              step={1}
+              onValueChange={(value) => {
+                const next = Array.isArray(value) ? value[0] : value;
+                updateTheme((t) => ({ ...t, contrast: next ?? t.contrast }));
+              }}
+            />
+            <span className="w-8 text-right text-sm tabular-nums text-muted-foreground">{theme.contrast}</span>
+          </div>
+        </SettingRow>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-border bg-card">
+        <SettingRow title="Use pointer cursor" description="Show a pointer cursor when hovering interactive elements.">
+          <Switch checked={settings.usePointerCursors} onCheckedChange={(usePointerCursors) => commit({ ...settings, usePointerCursors })} />
+        </SettingRow>
+        <SettingRow title="Reduce motion" description="Reduce animations or match system preference.">
+          <ToggleGroup
+            value={[settings.reduceMotion]}
+            onValueChange={(next) => {
+              if (next[0]) commit({ ...settings, reduceMotion: next[0] as AppearanceSettings["reduceMotion"] });
+            }}
+            variant="outline"
+            size="sm"
+            spacing={2}
+          >
+            {(["system", "on", "off"] as const).map((value) => (
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                className="px-3 capitalize"
               >
-                <div
-                  className={cn(
-                    "aspect-[4/3] w-36 overflow-hidden rounded-lg ring-1 transition-all",
-                    active
-                      ? "ring-2 ring-brand"
-                      : "ring-border hover:ring-2 hover:ring-border"
-                  )}
-                >
-                  {opt.value === "system" ? (
-                    <div className="relative h-full w-full">
-                      <WindowMockup
-                        variant="light"
-                        className="absolute inset-0"
-                      />
-                      <WindowMockup
-                        variant="dark"
-                        className="absolute inset-0 [clip-path:inset(0_0_0_50%)]"
-                      />
-                    </div>
-                  ) : (
-                    <WindowMockup variant={opt.value} />
-                  )}
-                </div>
-                <span
-                  className={cn(
-                    "text-sm transition-colors",
-                    active
-                      ? "font-medium text-foreground"
-                      : "text-muted-foreground"
-                  )}
-                >
-                  {opt.label}
-                </span>
-              </button>
-            );
-          })}
+                {value}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </SettingRow>
+        <SettingRow title="UI font size" description="Adjust the base UI font size used by Multica.">
+          <div className="flex items-center gap-2">
+            <Input
+              type="number"
+              min={11}
+              max={18}
+              value={settings.sansFontSize}
+              onChange={(event) => commit({ ...settings, sansFontSize: Number(event.target.value) || 14 })}
+              className="w-20 text-right"
+            />
+            <span className="text-sm text-muted-foreground">px</span>
+          </div>
+        </SettingRow>
+        <SettingRow title="Code font size" description="Adjust the base code font size used by Multica.">
+          <div className="flex items-center gap-2">
+            <Input
+              type="number"
+              min={10}
+              max={18}
+              value={settings.codeFontSize}
+              onChange={(event) => commit({ ...settings, codeFontSize: Number(event.target.value) || 13 })}
+              className="w-20 text-right"
+            />
+            <span className="text-sm text-muted-foreground">px</span>
+          </div>
+        </SettingRow>
+        <SettingRow title="Font smoothing" description="Use macOS-style antialiasing for text.">
+          <Switch checked={settings.useFontSmoothing} onCheckedChange={(useFontSmoothing) => commit({ ...settings, useFontSmoothing })} />
+        </SettingRow>
+        <div className="border-t border-border px-4 py-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => commit(defaultAppearanceSettings)}
+          >
+            <RotateCcw className="size-4" />
+            Reset Appearance
+          </Button>
         </div>
       </section>
     </div>

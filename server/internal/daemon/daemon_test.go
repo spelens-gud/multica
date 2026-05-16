@@ -137,6 +137,25 @@ func TestBuildPromptNoIssueDetails(t *testing.T) {
 	}
 }
 
+func TestBuildPromptSubagentTask(t *testing.T) {
+	prompt := BuildPrompt(Task{
+		ID:              "task-1",
+		IssueID:         "MUL-123",
+		SubagentPrompt:  "分析数据库迁移风险并给出结论。",
+		SourceAgentID:   "agent-source",
+		SourceSessionID: "session-source",
+	})
+	if !strings.Contains(prompt, "delegated subagent") {
+		t.Fatalf("expected subagent prompt, got:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "multica session report session-source") {
+		t.Fatalf("expected report instruction, got:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "分析数据库迁移风险") {
+		t.Fatalf("expected delegated prompt content, got:\n%s", prompt)
+	}
+}
+
 func TestBuildPromptAutopilotRunOnly(t *testing.T) {
 	t.Parallel()
 

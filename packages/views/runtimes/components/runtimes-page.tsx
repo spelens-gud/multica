@@ -10,8 +10,17 @@ import { useUpdatableRuntimeIds } from "@multica/core/runtimes/hooks";
 import { deriveRuntimeHealth } from "@multica/core/runtimes";
 import { useWSEvent } from "@multica/core/realtime";
 import { Button } from "@multica/ui/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@multica/ui/components/ui/empty";
 import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@multica/ui/components/ui/toggle-group";
 import {
   Tooltip,
   TooltipContent,
@@ -311,28 +320,22 @@ function ScopeSegment({
   // scope (your own runtimes), so it lives in the leading slot. Mirrors
   // the Agents page convention.
   return (
-    <div className="flex items-center gap-0.5 rounded-md bg-muted p-0.5">
-      <button
-        onClick={() => onChange("mine")}
-        className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-          value === "mine"
-            ? "bg-background text-foreground shadow-sm"
-            : "text-muted-foreground hover:text-foreground"
-        }`}
-      >
+    <ToggleGroup
+      value={[value]}
+      onValueChange={(next) => {
+        if (next[0]) onChange(next[0] as RuntimeFilter);
+      }}
+      variant="outline"
+      size="sm"
+      spacing={0}
+    >
+      <ToggleGroupItem value="mine" className="px-2.5">
         Mine
-      </button>
-      <button
-        onClick={() => onChange("all")}
-        className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-          value === "all"
-            ? "bg-background text-foreground shadow-sm"
-            : "text-muted-foreground hover:text-foreground"
-        }`}
-      >
+      </ToggleGroupItem>
+      <ToggleGroupItem value="all" className="px-2.5">
         All
-      </button>
-    </div>
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 
@@ -354,7 +357,16 @@ function FilterChipsRow({
   total: number;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2.5">
+    <ToggleGroup
+      value={[healthFilter]}
+      onValueChange={(next) => {
+        if (next[0]) setHealthFilter(next[0] as HealthFilter);
+      }}
+      variant="outline"
+      size="sm"
+      spacing={2}
+      className="flex shrink-0 flex-wrap border-b px-4 py-2.5"
+    >
       {HEALTH_ORDER.map((key) => {
         const count = key === "all" ? total : healthCounts[key];
         const visual = key === "all" ? null : HEALTH_CHIP[key];
@@ -363,8 +375,7 @@ function FilterChipsRow({
         return (
           <HealthChip
             key={key}
-            active={healthFilter === key}
-            onClick={() => setHealthFilter(key)}
+            value={key}
             label={visual?.label ?? "All"}
             count={count}
             dotClass={visual?.dot}
@@ -372,7 +383,7 @@ function FilterChipsRow({
           />
         );
       })}
-    </div>
+    </ToggleGroup>
   );
 }
 
@@ -381,15 +392,13 @@ function FilterChipsRow({
 // state uses `bg-accent text-accent-foreground hover:bg-accent/80`, matching
 // Skills' filter chip selection.
 function HealthChip({
-  active,
-  onClick,
+  value,
   label,
   count,
   dotClass,
   description,
 }: {
-  active: boolean;
-  onClick: () => void;
+  value: HealthFilter;
   label: string;
   count: number;
   dotClass?: string;
@@ -399,16 +408,7 @@ function HealthChip({
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onClick}
-            className={
-              active
-                ? "bg-accent text-accent-foreground hover:bg-accent/80"
-                : "text-muted-foreground"
-            }
-          >
+          <ToggleGroupItem value={value} className="gap-1.5 px-2.5">
             {dotClass && (
               <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
             )}
@@ -416,7 +416,7 @@ function HealthChip({
             <span className="font-mono tabular-nums text-muted-foreground/70">
               {count}
             </span>
-          </Button>
+          </ToggleGroupItem>
         }
       />
       <TooltipContent side="top">{description}</TooltipContent>
@@ -431,25 +431,24 @@ function HealthChip({
 
 function EmptyState({ onConnectRemote }: { onConnectRemote: () => void }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-        <Server className="h-6 w-6 text-muted-foreground" />
-      </div>
-      <h2 className="mt-4 text-base font-semibold">No runtimes yet</h2>
-      <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        Desktop auto-scans your local machine. For AWS EC2 or other remote
-        machines, connect them using the setup wizard.
-      </p>
-      <Button
-        type="button"
-        size="sm"
-        onClick={onConnectRemote}
-        className="mt-5"
-      >
-        <Plus className="h-3 w-3" />
-        Connect remote machine
-      </Button>
-    </div>
+    <Empty className="border-0">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Server />
+        </EmptyMedia>
+        <EmptyTitle>No runtimes yet</EmptyTitle>
+        <EmptyDescription>
+          Desktop auto-scans your local machine. For AWS EC2 or other remote
+          machines, connect them using the setup wizard.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button type="button" size="sm" onClick={onConnectRemote}>
+          <Plus data-icon="inline-start" />
+          Connect remote machine
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }
 
@@ -472,13 +471,17 @@ function NoMatchesState({
 }) {
   if (bootstrapping) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-16 text-center">
-        <Server className="h-8 w-8 animate-pulse text-muted-foreground/40" />
-        <p className="text-sm text-muted-foreground">Starting local runtime…</p>
-        <p className="max-w-xs text-xs text-muted-foreground/70">
-          This usually takes a few seconds. Your daemon is registering with the workspace.
-        </p>
-      </div>
+      <Empty className="border-0">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Server className="animate-pulse" />
+          </EmptyMedia>
+          <EmptyTitle>Starting local runtime…</EmptyTitle>
+          <EmptyDescription>
+            This usually takes a few seconds. Your daemon is registering with the workspace.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   }
 
@@ -487,16 +490,20 @@ function NoMatchesState({
   const hasScope = scope === "mine";
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-16 text-center text-muted-foreground">
-      <Search className="h-8 w-8 text-muted-foreground/40" />
-      <p className="text-sm">No matches</p>
-      <p className="max-w-xs text-xs">
+    <Empty className="border-0">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Search />
+        </EmptyMedia>
+        <EmptyTitle>No matches</EmptyTitle>
+        <EmptyDescription>
         {hasSearch
           ? `No runtimes match "${search}"${hasHealthFilter || hasScope ? " in this filter" : ""}.`
           : "No runtimes match this filter."}{" "}
         Try widening the scope or clearing filters.
-      </p>
-    </div>
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }
 

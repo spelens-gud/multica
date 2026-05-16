@@ -4,9 +4,12 @@ import { useState } from "react";
 import {
   Activity,
   BookOpenText,
+  Files,
   FileText,
   KeyRound,
+  MessageSquare,
   Terminal,
+  Users,
 } from "lucide-react";
 import type { Agent, AgentRuntime } from "@multica/core/types";
 import {
@@ -24,10 +27,16 @@ import { InstructionsTab } from "./tabs/instructions-tab";
 import { SkillsTab } from "./tabs/skills-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { CustomArgsTab } from "./tabs/custom-args-tab";
+import { ProfileFilesTab } from "./tabs/profile-files-tab";
+import { SessionsTab } from "./tabs/sessions-tab";
+import { GroupsTab } from "./tabs/groups-tab";
 
 type DetailTab =
   | "activity"
   | "instructions"
+  | "profile"
+  | "sessions"
+  | "groups"
   | "skills"
   | "env"
   | "custom_args";
@@ -39,6 +48,9 @@ const detailTabs: {
 }[] = [
   { id: "activity", label: "Activity", icon: Activity },
   { id: "instructions", label: "Instructions", icon: FileText },
+  { id: "profile", label: "Profile Files", icon: Files },
+  { id: "sessions", label: "Sessions", icon: MessageSquare },
+  { id: "groups", label: "Groups", icon: Users },
   { id: "skills", label: "Skills", icon: BookOpenText },
   { id: "env", label: "Environment", icon: KeyRound },
   { id: "custom_args", label: "Custom Args", icon: Terminal },
@@ -47,6 +59,7 @@ const detailTabs: {
 interface AgentOverviewPaneProps {
   agent: Agent;
   runtimes: AgentRuntime[];
+  canEdit: boolean;
   onUpdate: (id: string, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -75,6 +88,7 @@ interface AgentOverviewPaneProps {
 export function AgentOverviewPane({
   agent,
   runtimes,
+  canEdit,
   onUpdate,
 }: AgentOverviewPaneProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>("activity");
@@ -136,6 +150,25 @@ export function AgentOverviewPane({
               onSave={(instructions) => onUpdate(agent.id, { instructions })}
               onDirtyChange={setActiveDirty}
             />
+          </TabContent>
+        )}
+        {activeTab === "profile" && (
+          <TabContent wide>
+            <ProfileFilesTab
+              agent={agent}
+              canEdit={canEdit}
+              onDirtyChange={setActiveDirty}
+            />
+          </TabContent>
+        )}
+        {activeTab === "sessions" && (
+          <TabContent wide>
+            <SessionsTab agent={agent} />
+          </TabContent>
+        )}
+        {activeTab === "groups" && (
+          <TabContent wide>
+            <GroupsTab agent={agent} canEdit={canEdit} />
           </TabContent>
         )}
         {activeTab === "skills" && (
@@ -202,8 +235,10 @@ export function AgentOverviewPane({
 // instead of pushing the Save row off-screen). Tabs that don't opt in
 // behave as natural-height blocks; long content (e.g. Settings, long Skills
 // list) still scrolls via the parent's overflow-y-auto.
-function TabContent({ children }: { children: React.ReactNode }) {
+function TabContent({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col p-4 md:p-6">{children}</div>
+    <div className={`mx-auto flex h-full flex-col p-4 md:p-6 ${wide ? "max-w-5xl" : "max-w-2xl"}`}>
+      {children}
+    </div>
   );
 }

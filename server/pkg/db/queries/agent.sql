@@ -84,6 +84,33 @@ INSERT INTO agent_task_queue (agent_id, runtime_id, issue_id, status, priority, 
 VALUES ($1, $2, NULL, 'queued', $3, $4)
 RETURNING *;
 
+-- name: CreateSubagentTask :one
+-- Subagent tasks are spawned from an existing agent session and carry their
+-- prompt/routing context in JSONB. The daemon detects context.type ==
+-- "subagent" and runs the target agent with a direct delegation prompt.
+INSERT INTO agent_task_queue (
+    agent_id, runtime_id, issue_id, status, priority, context, parent_task_id,
+    force_fresh_session
+)
+VALUES (
+    $1, $2, sqlc.narg('issue_id'), 'queued', $3, $4,
+    sqlc.narg('parent_task_id'), TRUE
+)
+RETURNING *;
+
+-- name: CreateContextAgentTask :one
+-- Generic context-backed task used by higher-level runtimes such as agent
+-- groups. The daemon switches behavior by inspecting context.type.
+INSERT INTO agent_task_queue (
+    agent_id, runtime_id, issue_id, status, priority, context,
+    parent_task_id, force_fresh_session
+)
+VALUES (
+    $1, $2, sqlc.narg('issue_id'), 'queued', $3, $4,
+    sqlc.narg('parent_task_id'), TRUE
+)
+RETURNING *;
+
 -- name: LinkTaskToIssue :exec
 -- Attaches the issue a quick-create task produced back to the task row, once
 -- the agent has finished and the issue exists. Guarded by `issue_id IS NULL`
@@ -166,6 +193,17 @@ RETURNING *;
 UPDATE agent_task_queue
 SET status = 'cancelled', completed_at = now()
 WHERE chat_session_id = $1 AND status IN ('queued', 'dispatched', 'running')
+RETURNING *;
+
+-- name: CancelAgentTasksByGroupThread :many
+-- Cancels active coordinator tasks for an agent group thread. Group-thread
+-- tasks are context-backed instead of FK-backed, so the thread id is read from
+-- context JSONB.
+UPDATE agent_task_queue
+SET status = 'cancelled', completed_at = now()
+WHERE status IN ('queued', 'dispatched', 'running')
+  AND context->>'type' = 'agent_group_thread'
+  AND context->>'group_thread_id' = @group_thread_id::text
 RETURNING *;
 
 -- name: GetAgentTask :one

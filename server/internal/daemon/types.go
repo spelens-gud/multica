@@ -33,43 +33,58 @@ type ProjectResourceData struct {
 // Task represents a claimed task from the server.
 // Agent data (name, skills) is populated by the claim endpoint.
 type Task struct {
-	ID                      string          `json:"id"`
-	AgentID                 string          `json:"agent_id"`
-	RuntimeID               string          `json:"runtime_id"`
-	IssueID                 string          `json:"issue_id"`
-	WorkspaceID             string          `json:"workspace_id"`
-	Agent                   *AgentData      `json:"agent,omitempty"`
+	ID                      string                `json:"id"`
+	AgentID                 string                `json:"agent_id"`
+	RuntimeID               string                `json:"runtime_id"`
+	IssueID                 string                `json:"issue_id"`
+	WorkspaceID             string                `json:"workspace_id"`
+	Agent                   *AgentData            `json:"agent,omitempty"`
 	Repos                   []RepoData            `json:"repos,omitempty"`
-	ProjectID               string                `json:"project_id,omitempty"`        // issue's project, when present
-	ProjectTitle            string                `json:"project_title,omitempty"`     // human-readable project title for context injection
-	ProjectResources        []ProjectResourceData `json:"project_resources,omitempty"` // project-scoped resources to expose to the agent
-	PriorSessionID          string          `json:"prior_session_id,omitempty"`          // Claude session ID from a previous task on this issue
-	PriorWorkDir            string          `json:"prior_work_dir,omitempty"`            // work_dir from a previous task on this issue
-	TriggerCommentID        string          `json:"trigger_comment_id,omitempty"`        // comment that triggered this task
-	TriggerCommentContent   string          `json:"trigger_comment_content,omitempty"`   // content of the triggering comment
-	TriggerAuthorType       string          `json:"trigger_author_type,omitempty"`       // "agent" or "member" — author kind for the triggering comment
-	TriggerAuthorName       string          `json:"trigger_author_name,omitempty"`       // display name of the triggering comment author
-	ChatSessionID           string          `json:"chat_session_id,omitempty"`           // non-empty for chat tasks
-	ChatMessage             string          `json:"chat_message,omitempty"`              // user message content for chat tasks
-	AutopilotRunID          string          `json:"autopilot_run_id,omitempty"`          // non-empty for autopilot run_only tasks
-	AutopilotID             string          `json:"autopilot_id,omitempty"`              // autopilot that spawned this run
-	AutopilotTitle          string          `json:"autopilot_title,omitempty"`           // autopilot title used as task context
-	AutopilotDescription    string          `json:"autopilot_description,omitempty"`     // autopilot description used as task prompt
-	AutopilotSource         string          `json:"autopilot_source,omitempty"`          // manual, schedule, webhook, or api
-	AutopilotTriggerPayload json.RawMessage `json:"autopilot_trigger_payload,omitempty"` // optional trigger payload for webhook/api runs
-	QuickCreatePrompt       string          `json:"quick_create_prompt,omitempty"`       // user's natural-language input for quick-create tasks
+	ProjectID               string                `json:"project_id,omitempty"`                // issue's project, when present
+	ProjectTitle            string                `json:"project_title,omitempty"`             // human-readable project title for context injection
+	ProjectResources        []ProjectResourceData `json:"project_resources,omitempty"`         // project-scoped resources to expose to the agent
+	PriorSessionID          string                `json:"prior_session_id,omitempty"`          // Claude session ID from a previous task on this issue
+	PriorWorkDir            string                `json:"prior_work_dir,omitempty"`            // work_dir from a previous task on this issue
+	TriggerCommentID        string                `json:"trigger_comment_id,omitempty"`        // comment that triggered this task
+	TriggerCommentContent   string                `json:"trigger_comment_content,omitempty"`   // content of the triggering comment
+	TriggerAuthorType       string                `json:"trigger_author_type,omitempty"`       // "agent" or "member" — author kind for the triggering comment
+	TriggerAuthorName       string                `json:"trigger_author_name,omitempty"`       // display name of the triggering comment author
+	ChatSessionID           string                `json:"chat_session_id,omitempty"`           // non-empty for chat tasks
+	ChatMessage             string                `json:"chat_message,omitempty"`              // user message content for chat tasks
+	AutopilotRunID          string                `json:"autopilot_run_id,omitempty"`          // non-empty for autopilot run_only tasks
+	AutopilotID             string                `json:"autopilot_id,omitempty"`              // autopilot that spawned this run
+	AutopilotTitle          string                `json:"autopilot_title,omitempty"`           // autopilot title used as task context
+	AutopilotDescription    string                `json:"autopilot_description,omitempty"`     // autopilot description used as task prompt
+	AutopilotSource         string                `json:"autopilot_source,omitempty"`          // manual, schedule, webhook, or api
+	AutopilotTriggerPayload json.RawMessage       `json:"autopilot_trigger_payload,omitempty"` // optional trigger payload for webhook/api runs
+	QuickCreatePrompt       string                `json:"quick_create_prompt,omitempty"`       // user's natural-language input for quick-create tasks
+	SubagentPrompt          string                `json:"subagent_prompt,omitempty"`           // delegated prompt for subagent tasks
+	SourceAgentID           string                `json:"source_agent_id,omitempty"`           // source agent for subagent tasks
+	SourceSessionID         string                `json:"source_session_id,omitempty"`         // source session for subagent tasks
+	SubagentTimeoutSeconds  int32                 `json:"subagent_timeout_seconds,omitempty"`  // optional per-spawn timeout override
+	GroupID                 string                `json:"group_id,omitempty"`                  // agent group for coordinator tasks
+	GroupThreadID           string                `json:"group_thread_id,omitempty"`           // group discussion thread for coordinator tasks
+	GroupPrompt             string                `json:"group_prompt,omitempty"`              // coordinator task objective
+	GroupTimeoutSeconds     int32                 `json:"group_timeout_seconds,omitempty"`     // optional group timeout override
 }
 
 // AgentData holds agent details returned by the claim endpoint.
 type AgentData struct {
-	ID           string            `json:"id"`
-	Name         string            `json:"name"`
-	Instructions string            `json:"instructions"`
-	Skills       []SkillData       `json:"skills"`
-	CustomEnv    map[string]string `json:"custom_env,omitempty"`
-	CustomArgs   []string          `json:"custom_args,omitempty"`
-	McpConfig    json.RawMessage   `json:"mcp_config,omitempty"`
-	Model        string            `json:"model,omitempty"`
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
+	Instructions string                 `json:"instructions"`
+	Skills       []SkillData            `json:"skills"`
+	ProfileFiles []AgentProfileFileData `json:"profile_files,omitempty"`
+	CustomEnv    map[string]string      `json:"custom_env,omitempty"`
+	CustomArgs   []string               `json:"custom_args,omitempty"`
+	McpConfig    json.RawMessage        `json:"mcp_config,omitempty"`
+	Model        string                 `json:"model,omitempty"`
+}
+
+// AgentProfileFileData represents an agent profile document returned by claim.
+type AgentProfileFileData struct {
+	FileName string `json:"file_name"`
+	Content  string `json:"content"`
 }
 
 // SkillData represents a structured skill for task execution.
@@ -106,4 +121,39 @@ type TaskResult struct {
 	EnvRoot       string           `json:"-"`                    // env root dir for writing GC metadata (not sent to server)
 	FailureReason string           `json:"-"`                    // classifier forwarded to FailTask on the blocked path; empty falls back to 'agent_error'
 	Usage         []TaskUsageEntry `json:"usage,omitempty"`      // per-model token usage
+}
+
+type AgentSessionData struct {
+	ID                string          `json:"id"`
+	WorkspaceID       string          `json:"workspace_id"`
+	AgentID           string          `json:"agent_id"`
+	ParentSessionID   *string         `json:"parent_session_id,omitempty"`
+	SessionKey        string          `json:"session_key"`
+	Kind              string          `json:"kind"`
+	Status            string          `json:"status"`
+	IssueID           *string         `json:"issue_id,omitempty"`
+	ChatSessionID     *string         `json:"chat_session_id,omitempty"`
+	TaskID            *string         `json:"task_id,omitempty"`
+	RuntimeID         *string         `json:"runtime_id,omitempty"`
+	ExternalSessionID *string         `json:"external_session_id,omitempty"`
+	WorkDir           *string         `json:"work_dir,omitempty"`
+	RoutingContext    json.RawMessage `json:"routing_context"`
+	Metadata          json.RawMessage `json:"metadata"`
+}
+
+type AgentSessionMessageData struct {
+	ID              string          `json:"id"`
+	WorkspaceID     string          `json:"workspace_id"`
+	SourceSessionID *string         `json:"source_session_id,omitempty"`
+	TargetSessionID string          `json:"target_session_id"`
+	SourceAgentID   *string         `json:"source_agent_id,omitempty"`
+	TargetAgentID   *string         `json:"target_agent_id,omitempty"`
+	MessageType     string          `json:"message_type"`
+	Content         string          `json:"content"`
+	Payload         json.RawMessage `json:"payload"`
+	Provenance      json.RawMessage `json:"provenance"`
+	Status          string          `json:"status"`
+	IdempotencyKey  *string         `json:"idempotency_key,omitempty"`
+	CreatedAt       string          `json:"created_at"`
+	DeliveredAt     *string         `json:"delivered_at,omitempty"`
 }

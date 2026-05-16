@@ -39,7 +39,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { PropRow } from "../../common/prop-row";
 import type { IssueStatus, IssuePriority, TimelineEntry } from "@multica/core/types";
 import { STATUS_CONFIG, PRIORITY_CONFIG } from "@multica/core/issues/config";
-import { StatusIcon, PriorityIcon, StatusPicker, PriorityPicker, DueDatePicker, AssigneePicker, LabelPicker } from ".";
+import { StatusIcon, PriorityIcon, StatusPicker, PriorityPicker, StartDatePicker, DueDatePicker, AssigneePicker, LabelPicker } from ".";
 import { IssueActionsDropdown, useIssueActions } from "../actions";
 import { ProjectPicker } from "../../projects/components/project-picker";
 import { CommentCard } from "./comment-card";
@@ -94,6 +94,11 @@ function formatActivity(
       return `changed status from ${statusLabel(details.from ?? "?")} to ${statusLabel(details.to ?? "?")}`;
     case "priority_changed":
       return `changed priority from ${priorityLabel(details.from ?? "?")} to ${priorityLabel(details.to ?? "?")}`;
+    case "start_date_changed": {
+      if (!details.to) return "removed start date";
+      const formatted = new Date(details.to).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      return `set start date to ${formatted}`;
+    }
     case "assignee_changed": {
       const isSelfAssign = details.to_type === entry.actor_type && details.to_id === entry.actor_id;
       if (isSelfAssign) return "self-assigned this issue";
@@ -466,6 +471,9 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
           </PropRow>
           <PropRow label="Assignee">
             <AssigneePicker assigneeType={issue.assignee_type} assigneeId={issue.assignee_id} onUpdate={handleUpdateField} align="start" />
+          </PropRow>
+          <PropRow label="Start date">
+            <StartDatePicker startDate={issue.start_date} onUpdate={handleUpdateField} />
           </PropRow>
           <PropRow label="Due date">
             <DueDatePicker dueDate={issue.due_date} onUpdate={handleUpdateField} />
@@ -983,6 +991,7 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
                       const details = (entry.details ?? {}) as Record<string, string>;
                       const isStatusChange = entry.action === "status_changed";
                       const isPriorityChange = entry.action === "priority_changed";
+                      const isStartDateChange = entry.action === "start_date_changed";
                       const isDueDateChange = entry.action === "due_date_changed";
 
                       let leadIcon: React.ReactNode;
@@ -990,7 +999,7 @@ export function IssueDetail({ issueId, onDelete, onDone, defaultSidebarOpen = tr
                         leadIcon = <StatusIcon status={details.to as IssueStatus} className="h-4 w-4 shrink-0" />;
                       } else if (isPriorityChange && details.to) {
                         leadIcon = <PriorityIcon priority={details.to as IssuePriority} className="h-4 w-4 shrink-0" />;
-                      } else if (isDueDateChange) {
+                      } else if (isStartDateChange || isDueDateChange) {
                         leadIcon = <Calendar className="h-4 w-4 shrink-0 text-muted-foreground" />;
                       } else {
                         leadIcon = <ActorAvatar actorType={entry.actor_type} actorId={entry.actor_id} size={16} />;

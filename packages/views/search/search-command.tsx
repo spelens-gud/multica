@@ -17,6 +17,7 @@ import {
   Bot,
   Monitor,
   Moon,
+  Palette,
   Sun,
   BookOpenText,
   Settings,
@@ -47,7 +48,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@multica/ui/components/ui/dialog";
-import { useTheme } from "@multica/ui/components/common/theme-provider";
+import {
+  type MulticaTheme,
+  useTheme,
+} from "@multica/ui/components/common/theme-provider";
 import { useNavigation } from "../navigation";
 import { useSearchStore } from "./search-store";
 
@@ -118,8 +122,6 @@ const navPages: NavPage[] = [
   { key: "settings", label: "Settings", icon: Settings, keywords: ["settings", "config", "preferences"] },
 ];
 
-type ThemeValue = "light" | "dark" | "system";
-
 interface CommandItem {
   key: string;
   label: string;
@@ -187,7 +189,7 @@ export function SearchCommand() {
   });
 
   const commands = useMemo<CommandItem[]>(() => {
-    const activeThemeCheck = (value: ThemeValue) =>
+    const activeThemeCheck = (value: MulticaTheme) =>
       theme === value ? (
         <Check
           aria-label="Current theme"
@@ -247,40 +249,62 @@ export function SearchCommand() {
       );
     }
 
-    items.push(
+    const themeCommands: {
+      value: MulticaTheme;
+      key: string;
+      label: string;
+      icon: LucideIcon;
+      keywords: string[];
+    }[] = [
       {
+        value: "light",
         key: "theme-light",
         label: "Switch to Light Theme",
         icon: Sun,
         keywords: ["light", "theme", "appearance", "mode", "bright"],
-        trailing: activeThemeCheck("light"),
-        onSelect: () => {
-          setTheme("light");
-          setOpen(false);
-        },
       },
       {
+        value: "dark",
         key: "theme-dark",
         label: "Switch to Dark Theme",
         icon: Moon,
         keywords: ["dark", "theme", "appearance", "mode", "night"],
-        trailing: activeThemeCheck("dark"),
-        onSelect: () => {
-          setTheme("dark");
-          setOpen(false);
-        },
       },
       {
+        value: "system",
         key: "theme-system",
         label: "Use System Theme",
         icon: Monitor,
         keywords: ["system", "theme", "appearance", "mode", "auto"],
-        trailing: activeThemeCheck("system"),
+      },
+      {
+        value: "catppuccin-light",
+        key: "theme-catppuccin-light",
+        label: "Switch to Catppuccin Light",
+        icon: Palette,
+        keywords: ["catppuccin", "latte", "light", "theme", "appearance", "mode"],
+      },
+      {
+        value: "catppuccin-dark",
+        key: "theme-catppuccin-dark",
+        label: "Switch to Catppuccin Dark",
+        icon: Palette,
+        keywords: ["catppuccin", "mocha", "dark", "theme", "appearance", "mode"],
+      },
+    ];
+
+    items.push(
+      ...themeCommands.map((command) => ({
+        key: command.key,
+        label: command.label,
+        icon: command.icon,
+        keywords: command.keywords,
+        trailing: activeThemeCheck(command.value),
         onSelect: () => {
-          setTheme("system");
+          setTheme(command.value);
           setOpen(false);
         },
-      },
+      })),
     );
 
     return items;

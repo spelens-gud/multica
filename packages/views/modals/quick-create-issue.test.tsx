@@ -96,6 +96,7 @@ vi.mock("../common/actor-avatar", () => ({
 
 vi.mock("../issues/components", () => ({
   PriorityPicker: () => <div data-testid="priority-picker" />,
+  StartDatePicker: () => <div data-testid="start-date-picker" />,
   DueDatePicker: () => <div data-testid="due-date-picker" />,
 }));
 

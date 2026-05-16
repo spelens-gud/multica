@@ -207,6 +207,64 @@ func (q *Queries) CancelAgentTasksByChatSession(ctx context.Context, chatSession
 	return items, nil
 }
 
+const cancelAgentTasksByGroupThread = `-- name: CancelAgentTasksByGroupThread :many
+UPDATE agent_task_queue
+SET status = 'cancelled', completed_at = now()
+WHERE status IN ('queued', 'dispatched', 'running')
+  AND context->>'type' = 'agent_group_thread'
+  AND context->>'group_thread_id' = $1::text
+RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, last_heartbeat_at, trigger_summary, force_fresh_session
+`
+
+// Cancels active coordinator tasks for an agent group thread. Group-thread
+// tasks are context-backed instead of FK-backed, so the thread id is read from
+// context JSONB.
+func (q *Queries) CancelAgentTasksByGroupThread(ctx context.Context, groupThreadID string) ([]AgentTaskQueue, error) {
+	rows, err := q.db.Query(ctx, cancelAgentTasksByGroupThread, groupThreadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentTaskQueue{}
+	for rows.Next() {
+		var i AgentTaskQueue
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentID,
+			&i.IssueID,
+			&i.Status,
+			&i.Priority,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Result,
+			&i.Error,
+			&i.CreatedAt,
+			&i.Context,
+			&i.RuntimeID,
+			&i.SessionID,
+			&i.WorkDir,
+			&i.TriggerCommentID,
+			&i.ChatSessionID,
+			&i.AutopilotRunID,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.ParentTaskID,
+			&i.FailureReason,
+			&i.LastHeartbeatAt,
+			&i.TriggerSummary,
+			&i.ForceFreshSession,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelAgentTasksByIssue = `-- name: CancelAgentTasksByIssue :many
 UPDATE agent_task_queue
 SET status = 'cancelled', completed_at = now()
@@ -692,6 +750,69 @@ func (q *Queries) CreateAgentTask(ctx context.Context, arg CreateAgentTaskParams
 	return i, err
 }
 
+const createContextAgentTask = `-- name: CreateContextAgentTask :one
+INSERT INTO agent_task_queue (
+    agent_id, runtime_id, issue_id, status, priority, context,
+    parent_task_id, force_fresh_session
+)
+VALUES (
+    $1, $2, $5, 'queued', $3, $4,
+    $6, TRUE
+)
+RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, last_heartbeat_at, trigger_summary, force_fresh_session
+`
+
+type CreateContextAgentTaskParams struct {
+	AgentID      pgtype.UUID `json:"agent_id"`
+	RuntimeID    pgtype.UUID `json:"runtime_id"`
+	Priority     int32       `json:"priority"`
+	Context      []byte      `json:"context"`
+	IssueID      pgtype.UUID `json:"issue_id"`
+	ParentTaskID pgtype.UUID `json:"parent_task_id"`
+}
+
+// Generic context-backed task used by higher-level runtimes such as agent
+// groups. The daemon switches behavior by inspecting context.type.
+func (q *Queries) CreateContextAgentTask(ctx context.Context, arg CreateContextAgentTaskParams) (AgentTaskQueue, error) {
+	row := q.db.QueryRow(ctx, createContextAgentTask,
+		arg.AgentID,
+		arg.RuntimeID,
+		arg.Priority,
+		arg.Context,
+		arg.IssueID,
+		arg.ParentTaskID,
+	)
+	var i AgentTaskQueue
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.IssueID,
+		&i.Status,
+		&i.Priority,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Result,
+		&i.Error,
+		&i.CreatedAt,
+		&i.Context,
+		&i.RuntimeID,
+		&i.SessionID,
+		&i.WorkDir,
+		&i.TriggerCommentID,
+		&i.ChatSessionID,
+		&i.AutopilotRunID,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.ParentTaskID,
+		&i.FailureReason,
+		&i.LastHeartbeatAt,
+		&i.TriggerSummary,
+		&i.ForceFreshSession,
+	)
+	return i, err
+}
+
 const createQuickCreateTask = `-- name: CreateQuickCreateTask :one
 INSERT INTO agent_task_queue (agent_id, runtime_id, issue_id, status, priority, context)
 VALUES ($1, $2, NULL, 'queued', $3, $4)
@@ -769,6 +890,70 @@ RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, c
 // max_attempts and trigger_comment_id are inherited.
 func (q *Queries) CreateRetryTask(ctx context.Context, id pgtype.UUID) (AgentTaskQueue, error) {
 	row := q.db.QueryRow(ctx, createRetryTask, id)
+	var i AgentTaskQueue
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.IssueID,
+		&i.Status,
+		&i.Priority,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Result,
+		&i.Error,
+		&i.CreatedAt,
+		&i.Context,
+		&i.RuntimeID,
+		&i.SessionID,
+		&i.WorkDir,
+		&i.TriggerCommentID,
+		&i.ChatSessionID,
+		&i.AutopilotRunID,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.ParentTaskID,
+		&i.FailureReason,
+		&i.LastHeartbeatAt,
+		&i.TriggerSummary,
+		&i.ForceFreshSession,
+	)
+	return i, err
+}
+
+const createSubagentTask = `-- name: CreateSubagentTask :one
+INSERT INTO agent_task_queue (
+    agent_id, runtime_id, issue_id, status, priority, context, parent_task_id,
+    force_fresh_session
+)
+VALUES (
+    $1, $2, $5, 'queued', $3, $4,
+    $6, TRUE
+)
+RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, last_heartbeat_at, trigger_summary, force_fresh_session
+`
+
+type CreateSubagentTaskParams struct {
+	AgentID      pgtype.UUID `json:"agent_id"`
+	RuntimeID    pgtype.UUID `json:"runtime_id"`
+	Priority     int32       `json:"priority"`
+	Context      []byte      `json:"context"`
+	IssueID      pgtype.UUID `json:"issue_id"`
+	ParentTaskID pgtype.UUID `json:"parent_task_id"`
+}
+
+// Subagent tasks are spawned from an existing agent session and carry their
+// prompt/routing context in JSONB. The daemon detects context.type ==
+// "subagent" and runs the target agent with a direct delegation prompt.
+func (q *Queries) CreateSubagentTask(ctx context.Context, arg CreateSubagentTaskParams) (AgentTaskQueue, error) {
+	row := q.db.QueryRow(ctx, createSubagentTask,
+		arg.AgentID,
+		arg.RuntimeID,
+		arg.Priority,
+		arg.Context,
+		arg.IssueID,
+		arg.ParentTaskID,
+	)
 	var i AgentTaskQueue
 	err := row.Scan(
 		&i.ID,

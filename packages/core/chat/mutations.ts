@@ -12,12 +12,23 @@ export function useCreateChatSession() {
   const wsId = useWorkspaceId();
 
   return useMutation({
-    mutationFn: (data: { agent_id: string; title?: string }) => {
-      logger.info("createChatSession.start", { agent_id: data.agent_id, titleLength: data.title?.length ?? 0 });
+    mutationFn: (data: {
+      agent_id?: string;
+      agent_group_id?: string;
+      title?: string;
+    }) => {
+      logger.info("createChatSession.start", {
+        agent_id: data.agent_id,
+        agent_group_id: data.agent_group_id,
+        titleLength: data.title?.length ?? 0,
+      });
       return api.createChatSession(data);
     },
     onSuccess: (session) => {
-      logger.info("createChatSession.success", { sessionId: session.id, agentId: session.agent_id });
+      logger.info("createChatSession.success", {
+        sessionId: session.id,
+        agentId: session.agent_id,
+      });
     },
     onError: (err) => {
       logger.error("createChatSession.error", err);
@@ -48,8 +59,12 @@ export function useMarkChatSessionRead() {
       await qc.cancelQueries({ queryKey: chatKeys.sessions(wsId) });
       await qc.cancelQueries({ queryKey: chatKeys.allSessions(wsId) });
 
-      const prevSessions = qc.getQueryData<ChatSession[]>(chatKeys.sessions(wsId));
-      const prevAll = qc.getQueryData<ChatSession[]>(chatKeys.allSessions(wsId));
+      const prevSessions = qc.getQueryData<ChatSession[]>(
+        chatKeys.sessions(wsId),
+      );
+      const prevAll = qc.getQueryData<ChatSession[]>(
+        chatKeys.allSessions(wsId),
+      );
 
       const clear = (old?: ChatSession[]) =>
         old?.map((s) => (s.id === sessionId ? { ...s, has_unread: false } : s));
@@ -60,8 +75,10 @@ export function useMarkChatSessionRead() {
     },
     onError: (err, sessionId, ctx) => {
       logger.error("markChatSessionRead.error.rollback", { sessionId, err });
-      if (ctx?.prevSessions) qc.setQueryData(chatKeys.sessions(wsId), ctx.prevSessions);
-      if (ctx?.prevAll) qc.setQueryData(chatKeys.allSessions(wsId), ctx.prevAll);
+      if (ctx?.prevSessions)
+        qc.setQueryData(chatKeys.sessions(wsId), ctx.prevSessions);
+      if (ctx?.prevAll)
+        qc.setQueryData(chatKeys.allSessions(wsId), ctx.prevAll);
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
@@ -89,10 +106,15 @@ export function useDeleteChatSession() {
       await qc.cancelQueries({ queryKey: chatKeys.sessions(wsId) });
       await qc.cancelQueries({ queryKey: chatKeys.allSessions(wsId) });
 
-      const prevSessions = qc.getQueryData<ChatSession[]>(chatKeys.sessions(wsId));
-      const prevAll = qc.getQueryData<ChatSession[]>(chatKeys.allSessions(wsId));
+      const prevSessions = qc.getQueryData<ChatSession[]>(
+        chatKeys.sessions(wsId),
+      );
+      const prevAll = qc.getQueryData<ChatSession[]>(
+        chatKeys.allSessions(wsId),
+      );
 
-      const drop = (old?: ChatSession[]) => old?.filter((s) => s.id !== sessionId);
+      const drop = (old?: ChatSession[]) =>
+        old?.filter((s) => s.id !== sessionId);
       qc.setQueryData<ChatSession[]>(chatKeys.sessions(wsId), drop);
       qc.setQueryData<ChatSession[]>(chatKeys.allSessions(wsId), drop);
 
@@ -101,8 +123,10 @@ export function useDeleteChatSession() {
     },
     onError: (err, sessionId, ctx) => {
       logger.error("deleteChatSession.error.rollback", { sessionId, err });
-      if (ctx?.prevSessions) qc.setQueryData(chatKeys.sessions(wsId), ctx.prevSessions);
-      if (ctx?.prevAll) qc.setQueryData(chatKeys.allSessions(wsId), ctx.prevAll);
+      if (ctx?.prevSessions)
+        qc.setQueryData(chatKeys.sessions(wsId), ctx.prevSessions);
+      if (ctx?.prevAll)
+        qc.setQueryData(chatKeys.allSessions(wsId), ctx.prevAll);
     },
     onSettled: (_data, _err, sessionId) => {
       logger.debug("deleteChatSession.settled", { sessionId });

@@ -75,10 +75,14 @@ export function pendingChatTaskOptions(sessionId: string) {
  * `task:message` events seed this cache in real time via useRealtimeSync.
  */
 export function taskMessagesOptions(taskId: string) {
+  const uuidLike =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      taskId,
+    );
   return queryOptions({
     queryKey: chatKeys.taskMessages(taskId),
     queryFn: () => api.listTaskMessages(taskId),
-    enabled: !!taskId,
+    enabled: uuidLike,
     staleTime: Infinity,
   });
 }

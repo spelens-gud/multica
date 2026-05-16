@@ -11,6 +11,12 @@ import (
 // Keep this minimal — detailed instructions live in CLAUDE.md / AGENTS.md
 // injected by execenv.InjectRuntimeConfig.
 func BuildPrompt(task Task) string {
+	if task.GroupPrompt != "" {
+		return buildGroupThreadPrompt(task)
+	}
+	if task.SubagentPrompt != "" {
+		return buildSubagentPrompt(task)
+	}
 	if task.ChatSessionID != "" {
 		return buildChatPrompt(task)
 	}
@@ -27,6 +33,68 @@ func BuildPrompt(task Task) string {
 	b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
 	fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
 	fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` to understand your task, then complete it.\n", task.IssueID)
+	return b.String()
+}
+
+func buildGroupThreadPrompt(task Task) string {
+	var b strings.Builder
+	b.WriteString("You are running as the coordinator agent for a Multica Agent Group / Team runtime.\n\n")
+	if task.GroupID != "" {
+		fmt.Fprintf(&b, "Agent group ID: %s\n", task.GroupID)
+	}
+	if task.GroupThreadID != "" {
+		fmt.Fprintf(&b, "Group thread ID: %s\n", task.GroupThreadID)
+	}
+	if task.IssueID != "" {
+		fmt.Fprintf(&b, "Related issue ID: %s\n", task.IssueID)
+	}
+	if task.GroupTimeoutSeconds > 0 {
+		fmt.Fprintf(&b, "Timeout: %d seconds\n", task.GroupTimeoutSeconds)
+	}
+	b.WriteString("\nCoordinator objective:\n")
+	b.WriteString(task.GroupPrompt)
+	b.WriteString("\n\n")
+	if task.GroupThreadID != "" {
+		fmt.Fprintf(&b, "Use `multica group threads messages %s --output json` to inspect private group discussion and `multica group threads message %s --content <message>` to append coordinator notes or decisions.\n", task.GroupThreadID, task.GroupThreadID)
+	}
+	b.WriteString("Use the right A2A mode: `multica session send` is the normal cross-agent A2A channel for durable agent/session collaboration; `multica session spawn` is for one-shot child subagent work that should be used and discarded. Prefer send when an existing agent/session should discuss or own part of the work, and use spawn only for bounded temporary subtasks.\n")
+	b.WriteString("When you use send or spawn, the group thread should show the handoff and returned result as `@agent-name` style conversation events. The CLI is already attributed to the current agent through `MULTICA_AGENT_ID`; do not omit the group thread message when you make a handoff or receive a result.\n")
+	b.WriteString("If you delegate or spawn work, do not write a final summary and do not complete this coordinator task until the delegated agent has replied back through the A2A session. First wait for and read the returned result, then synthesize it.\n")
+	if task.IssueID != "" {
+		fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` for user-facing context. Keep internal discussion out of issue comments until you have a final result.\n", task.IssueID)
+	}
+	b.WriteString("Final answer shape: summary, decision/recommendation, evidence, risks/questions, and next actions. If you delegated work, name which agents contributed.\n")
+	return b.String()
+}
+
+// buildSubagentPrompt constructs a direct delegation prompt for tasks spawned
+// by another agent through the A2A runtime. The target agent should solve the
+// delegated problem and report back through the parent session, not create a
+// separate user-facing issue reply unless explicitly asked.
+func buildSubagentPrompt(task Task) string {
+	var b strings.Builder
+	b.WriteString("You are running as a delegated subagent in a Multica workspace.\n\n")
+	if task.SourceAgentID != "" {
+		fmt.Fprintf(&b, "Source agent ID: %s\n", task.SourceAgentID)
+	}
+	if task.SourceSessionID != "" {
+		fmt.Fprintf(&b, "Source session ID: %s\n", task.SourceSessionID)
+	}
+	if task.IssueID != "" {
+		fmt.Fprintf(&b, "Related issue ID: %s\n", task.IssueID)
+	}
+	if task.SubagentTimeoutSeconds > 0 {
+		fmt.Fprintf(&b, "Timeout: %d seconds\n", task.SubagentTimeoutSeconds)
+	}
+	b.WriteString("\nDelegated task:\n")
+	b.WriteString(task.SubagentPrompt)
+	b.WriteString("\n\n")
+	if task.SourceSessionID != "" {
+		fmt.Fprintf(&b, "When you have a useful answer, send it back with `multica session report %s --content <summary>` or `multica session send %s --type reply --content <message>`. Include concise evidence and any files changed.\n", task.SourceSessionID, task.SourceSessionID)
+	} else {
+		b.WriteString("When you have a useful answer, report it through the current Multica session using the session tools.\n")
+	}
+	b.WriteString("Avoid spawning another agent unless the task clearly needs a different specialist.\n")
 	return b.String()
 }
 

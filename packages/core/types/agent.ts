@@ -94,7 +94,7 @@ export interface AgentTask {
    * tasks that have no linked issue (so e.g. quick-create tasks render
    * with a meaningful title instead of falling through to "Untracked").
    */
-  kind?: "comment" | "autopilot" | "chat" | "quick_create" | "direct";
+  kind?: "comment" | "autopilot" | "chat" | "quick_create" | "subagent" | "direct";
 }
 
 export interface Agent {
@@ -152,6 +152,273 @@ export interface UpdateAgentRequest {
   status?: AgentStatus;
   max_concurrent_tasks?: number;
   model?: string;
+}
+
+export interface AgentProfileFile {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  file_name: AgentProfileFileName;
+  content: string;
+  metadata: Record<string, unknown>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentProfileFileRevision {
+  id: string;
+  profile_file_id: string;
+  workspace_id: string;
+  agent_id: string;
+  file_name: AgentProfileFileName;
+  content: string;
+  metadata: Record<string, unknown>;
+  created_by: string | null;
+  created_at: string;
+}
+
+export type AgentProfileFileName =
+  | "AGENTS.md"
+  | "SOUL.md"
+  | "TOOLS.md"
+  | "USER.md"
+  | "IDENTITY.md"
+  | "HEARTBEAT.md";
+
+export interface AgentWorkspace {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  status: "pending" | "materialized" | "stale" | "error";
+  desired_state: Record<string, unknown>;
+  materialized_state: Record<string, unknown>;
+  last_materialized_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentSession {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  parent_session_id: string | null;
+  session_key: string;
+  kind: "main" | "issue_task" | "chat" | "a2a" | "subagent" | "heartbeat" | string;
+  status: "active" | "idle" | "running" | "completed" | "failed" | "cancelled" | string;
+  issue_id: string | null;
+  chat_session_id: string | null;
+  task_id: string | null;
+  runtime_id: string | null;
+  external_session_id: string | null;
+  work_dir: string | null;
+  routing_context: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  last_active_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentSessionMessage {
+  id: string;
+  workspace_id: string;
+  source_session_id: string | null;
+  target_session_id: string;
+  source_agent_id: string | null;
+  target_agent_id: string | null;
+  message_type: "message" | "request" | "reply" | "result" | "system" | string;
+  content: string;
+  payload: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  status: "queued" | "delivered" | "read" | string;
+  idempotency_key: string | null;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface SpawnAgentSessionResponse {
+  task: AgentTask;
+  session: AgentSession;
+}
+
+export interface AgentGroup {
+  id: string;
+  workspace_id: string;
+  name: string;
+  description: string;
+  avatar_url: string | null;
+  coordinator_agent_id: string;
+  coordination_mode: "coordinator" | "round_robin" | "parallel_review" | string;
+  delegation_policy: Record<string, unknown>;
+  max_depth: number;
+  max_parallel: number;
+  timeout_seconds: number;
+  status: "active" | "archived" | string;
+  created_by: string | null;
+  archived_at: string | null;
+  archived_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentGroupMember {
+  id: string;
+  workspace_id: string;
+  group_id: string;
+  agent_id: string;
+  role: "coordinator" | "member" | "reviewer" | "observer" | string;
+  position: number;
+  instructions: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentGroupLink {
+  id: string;
+  workspace_id: string;
+  source_group_id: string;
+  target_group_id: string;
+  link_type: "consult" | "delegate" | "both" | string;
+  status: "active" | "disabled" | string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentGroupThread {
+  id: string;
+  workspace_id: string;
+  group_id: string;
+  issue_id: string | null;
+  parent_session_id: string | null;
+  title: string;
+  objective: string;
+  status: "open" | "running" | "completed" | "failed" | "cancelled" | string;
+  result: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  created_by_type: "member" | "agent" | "system" | string;
+  created_by_id: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface AgentGroupMessage {
+  id: string;
+  workspace_id: string;
+  thread_id: string;
+  source_type: "system" | "agent" | "group" | "member" | string;
+  source_agent_id: string | null;
+  source_group_id: string | null;
+  message_type: "message" | "request" | "result" | "system" | "decision" | string;
+  content: string;
+  payload: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AgentDelegation {
+  id: string;
+  workspace_id: string;
+  source_group_id: string | null;
+  target_group_id: string | null;
+  source_thread_id: string | null;
+  target_thread_id: string | null;
+  source_session_id: string | null;
+  target_session_id: string | null;
+  requester_agent_id: string | null;
+  coordinator_agent_id: string | null;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled" | string;
+  prompt: string;
+  result: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  depth: number;
+  timeout_seconds: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface CreateAgentGroupRequest {
+  name: string;
+  description?: string;
+  avatar_url?: string;
+  coordinator_agent_id: string;
+  coordination_mode?: string;
+  delegation_policy?: Record<string, unknown>;
+  max_depth?: number;
+  max_parallel?: number;
+  timeout_seconds?: number;
+}
+
+export interface UpdateAgentGroupRequest {
+  name?: string;
+  description?: string;
+  avatar_url?: string;
+  coordinator_agent_id?: string;
+  coordination_mode?: string;
+  delegation_policy?: Record<string, unknown>;
+  max_depth?: number;
+  max_parallel?: number;
+  timeout_seconds?: number;
+  status?: string;
+}
+
+export interface UpsertAgentGroupMemberRequest {
+  agent_id: string;
+  role?: string;
+  position?: number;
+  instructions?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface UpsertAgentGroupLinkRequest {
+  target_group_id: string;
+  link_type?: string;
+  status?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface CreateAgentGroupThreadRequest {
+  group_id: string;
+  issue_id?: string;
+  parent_session_id?: string;
+  title?: string;
+  objective: string;
+  metadata?: Record<string, unknown>;
+  start?: boolean;
+}
+
+export interface AgentGroupStartResponse {
+  thread: AgentGroupThread;
+  task: AgentTask;
+}
+
+export interface DelegateAgentGroupThreadRequest {
+  target_group_id: string;
+  prompt: string;
+  title?: string;
+  depth?: number;
+  timeout_seconds?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AgentGroupDelegateResponse {
+  delegation: AgentDelegation;
+  thread: AgentGroupThread;
+  task: AgentTask;
+}
+
+export interface CompleteAgentGroupThreadRequest {
+  status?: "completed" | "failed" | "cancelled";
+  result?: Record<string, unknown>;
+}
+
+export interface CancelAgentDelegationRequest {
+  result?: Record<string, unknown>;
 }
 
 // Skills

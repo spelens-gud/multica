@@ -11,6 +11,7 @@ import {
   Filter,
   FolderKanban,
   FolderMinus,
+  GanttChart,
   List,
   SignalHigh,
   SlidersHorizontal,
@@ -57,6 +58,7 @@ import { LabelChip } from "../../labels/label-chip";
 import {
   SORT_OPTIONS,
   CARD_PROPERTY_OPTIONS,
+  type ViewMode,
   type ActorFilterValue,
 } from "@multica/core/issues/stores/view-store";
 import { useViewStore, useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
@@ -455,7 +457,26 @@ function LabelSubContent({
 // IssuesHeader
 // ---------------------------------------------------------------------------
 
-export function IssuesHeader({ scopedIssues }: { scopedIssues: Issue[] }) {
+const VIEW_OPTIONS: Record<
+  ViewMode,
+  {
+    label: string;
+    tooltip: string;
+    icon: typeof Columns3;
+  }
+> = {
+  board: { label: "Board", tooltip: "Board view", icon: Columns3 },
+  list: { label: "List", tooltip: "List view", icon: List },
+  gantt: { label: "Gantt", tooltip: "Gantt view", icon: GanttChart },
+};
+
+export function IssuesHeader({
+  scopedIssues,
+  viewModes = ["board", "list"],
+}: {
+  scopedIssues: Issue[];
+  viewModes?: ViewMode[];
+}) {
   const scope = useIssuesScopeStore((s) => s.scope);
   const setScope = useIssuesScopeStore((s) => s.setScope);
 
@@ -489,6 +510,8 @@ export function IssuesHeader({ scopedIssues }: { scopedIssues: Issue[] }) {
 
   const sortLabel =
     SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? "Manual";
+  const activeView = viewModes.includes(viewMode) ? viewMode : viewModes[0]!;
+  const ActiveViewIcon = VIEW_OPTIONS[activeView].icon;
 
   return (
     <div className="flex h-12 shrink-0 items-center justify-between px-4">
@@ -804,31 +827,32 @@ export function IssuesHeader({ scopedIssues }: { scopedIssues: Issue[] }) {
                 <TooltipTrigger
                   render={
                     <Button variant="outline" size="icon-sm" className="text-muted-foreground">
-                      {viewMode === "board" ? (
-                        <Columns3 className="size-4" />
-                      ) : (
-                        <List className="size-4" />
-                      )}
+                      <ActiveViewIcon className="size-4" />
                     </Button>
                   }
                 />
               }
             />
             <TooltipContent side="bottom">
-              {viewMode === "board" ? "Board view" : "List view"}
+              {VIEW_OPTIONS[activeView].tooltip}
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
             <DropdownMenuGroup>
               <DropdownMenuLabel>View</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => act.setViewMode("board")}>
-                <Columns3 />
-                Board
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => act.setViewMode("list")}>
-                <List />
-                List
-              </DropdownMenuItem>
+              {viewModes.map((mode) => {
+                const option = VIEW_OPTIONS[mode];
+                const Icon = option.icon;
+                return (
+                  <DropdownMenuItem
+                    key={mode}
+                    onClick={() => act.setViewMode(mode)}
+                  >
+                    <Icon />
+                    {option.label}
+                  </DropdownMenuItem>
+                );
+              })}
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -1009,6 +1009,39 @@ func (d *Daemon) reportRuntimeResultWithRetry(ctx context.Context, kind, runtime
 		"kind", kind, "runtime_id", runtimeID, "request_id", requestID, "error", lastErr)
 }
 
+func (d *Daemon) reportAgentWorkspaceMaterialization(ctx context.Context, workspaceID, agentID, workspaceDir string, profile *execenv.AgentProfileWorkspace, materializeErr error) {
+	if workspaceID == "" || agentID == "" {
+		return
+	}
+
+	status := "materialized"
+	var lastError string
+	if materializeErr != nil {
+		status = "error"
+		lastError = materializeErr.Error()
+	}
+	state := map[string]any{
+		"workspace_dir": workspaceDir,
+	}
+	if profile != nil {
+		state["profile_files"] = profile.FileNames
+		state["written"] = profile.Written
+		state["skipped"] = profile.Skipped
+	}
+
+	if err := d.client.ReportAgentWorkspaceMaterialization(ctx, workspaceID, agentID, AgentWorkspaceMaterializationReport{
+		Status:            status,
+		MaterializedState: state,
+		LastError:         lastError,
+	}); err != nil {
+		d.logger.Warn("agent workspace materialization report failed",
+			"workspace_id", workspaceID,
+			"agent_id", agentID,
+			"status", status,
+			"error", err)
+	}
+}
+
 // handleUpdate performs the CLI update when triggered by the server via heartbeat.
 func (d *Daemon) handleUpdate(ctx context.Context, runtimeID string, update *PendingUpdate) {
 	// Desktop-managed daemons share their CLI binary with the Electron app,
@@ -1467,6 +1500,57 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
 	}
 }
 
+func (d *Daemon) consumeQueuedAgentSessionMessages(ctx context.Context, workspaceID, agentID string, taskLog *slog.Logger) []AgentSessionMessageData {
+	messages, err := d.client.ListQueuedAgentSessionMessages(ctx, workspaceID, agentID, 50)
+	if err != nil {
+		taskLog.Warn("list queued agent session messages failed", "error", err)
+		return nil
+	}
+	if len(messages) == 0 {
+		return nil
+	}
+	delivered := make([]AgentSessionMessageData, 0, len(messages))
+	for _, msg := range messages {
+		if err := d.client.MarkAgentSessionMessageDelivered(ctx, workspaceID, agentID, msg.ID); err != nil {
+			taskLog.Warn("mark agent session message delivered failed", "message_id", msg.ID, "error", err)
+			continue
+		}
+		delivered = append(delivered, msg)
+	}
+	return delivered
+}
+
+func appendQueuedAgentSessionMessages(prompt string, messages []AgentSessionMessageData) string {
+	if len(messages) == 0 {
+		return prompt
+	}
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(prompt))
+	b.WriteString("\n\n## A2A Queued Messages\n")
+	b.WriteString("The following messages were delivered to this agent before execution. Treat them as agent-to-agent context and incorporate them into your response when relevant.\n")
+	for i, msg := range messages {
+		b.WriteString(fmt.Sprintf("\n### Message %d\n", i+1))
+		b.WriteString(fmt.Sprintf("- id: %s\n", msg.ID))
+		b.WriteString(fmt.Sprintf("- type: %s\n", msg.MessageType))
+		if msg.SourceSessionID != nil && *msg.SourceSessionID != "" {
+			b.WriteString(fmt.Sprintf("- source_session_id: %s\n", *msg.SourceSessionID))
+		}
+		if msg.SourceAgentID != nil && *msg.SourceAgentID != "" {
+			b.WriteString(fmt.Sprintf("- source_agent_id: %s\n", *msg.SourceAgentID))
+		}
+		b.WriteString("\n")
+		b.WriteString(strings.TrimSpace(msg.Content))
+		if len(msg.Payload) > 0 && string(msg.Payload) != "{}" {
+			b.WriteString("\n\nPayload:\n```json\n")
+			b.Write(msg.Payload)
+			b.WriteString("\n```\n")
+		} else {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (TaskResult, error) {
 	// Refuse to spawn an agent without a workspace. An empty workspace_id
 	// here would make MULTICA_WORKSPACE_ID empty in the agent env, and the
@@ -1493,12 +1577,17 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	agentName := "agent"
 	var agentID string
 	var skills []SkillData
+	var profileFiles []AgentProfileFileData
 	var instructions string
 	if task.Agent != nil {
 		agentID = task.Agent.ID
 		agentName = task.Agent.Name
 		skills = task.Agent.Skills
+		profileFiles = task.Agent.ProfileFiles
 		instructions = task.Agent.Instructions
+	}
+	if agentID == "" {
+		agentID = task.AgentID
 	}
 
 	// Prepare isolated execution environment.
@@ -1511,6 +1600,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		AgentName:               agentName,
 		AgentInstructions:       instructions,
 		AgentSkills:             convertSkillsForEnv(skills),
+		AgentProfileFiles:       convertAgentProfileFilesForEnv(profileFiles),
 		Repos:                   convertReposForEnv(task.Repos),
 		ProjectID:               task.ProjectID,
 		ProjectTitle:            task.ProjectTitle,
@@ -1523,6 +1613,14 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		AutopilotSource:         task.AutopilotSource,
 		AutopilotTriggerPayload: strings.TrimSpace(string(task.AutopilotTriggerPayload)),
 		QuickCreatePrompt:       task.QuickCreatePrompt,
+		SubagentPrompt:          task.SubagentPrompt,
+		SourceAgentID:           task.SourceAgentID,
+		SourceSessionID:         task.SourceSessionID,
+		SubagentTimeoutSeconds:  task.SubagentTimeoutSeconds,
+		GroupID:                 task.GroupID,
+		GroupThreadID:           task.GroupThreadID,
+		GroupPrompt:             task.GroupPrompt,
+		GroupTimeoutSeconds:     task.GroupTimeoutSeconds,
 	}
 
 	// Mark candidate env roots as active before any env work so the GC loop
@@ -1572,11 +1670,68 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if err := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx); err != nil {
 		d.logger.Warn("execenv: inject runtime config failed (non-fatal)", "error", err)
 	}
+	var agentWorkspaceDir string
+	var agentProfilePrompt string
+	if agentID != "" {
+		profile, err := execenv.MaterializeAgentProfileWorkspace(d.cfg.WorkspacesRoot, task.WorkspaceID, agentID, taskCtx.AgentProfileFiles)
+		if err != nil {
+			d.reportAgentWorkspaceMaterialization(ctx, task.WorkspaceID, agentID, "", nil, err)
+			return TaskResult{}, fmt.Errorf("materialize agent profile workspace: %w", err)
+		}
+		if err := execenv.InjectAgentProfileIntoTaskWorkDir(env.WorkDir, profile); err != nil {
+			d.reportAgentWorkspaceMaterialization(ctx, task.WorkspaceID, agentID, profile.WorkspaceDir, profile, err)
+			return TaskResult{}, fmt.Errorf("inject agent profile into workdir: %w", err)
+		}
+		if profile.WorkspaceDir != "" {
+			agentWorkspaceDir = profile.WorkspaceDir
+			agentProfilePrompt = execenv.RenderAgentProfileForPrompt(profile)
+			d.reportAgentWorkspaceMaterialization(ctx, task.WorkspaceID, agentID, profile.WorkspaceDir, profile, nil)
+			taskLog.Info("agent profile materialized",
+				"workspace_dir", profile.WorkspaceDir,
+				"written", profile.Written,
+				"skipped", profile.Skipped,
+			)
+		}
+	}
 	// NOTE: No cleanup — workdir is preserved for reuse by future tasks on
 	// the same (agent, issue) pair. The work_dir path is stored in DB on
 	// task completion and passed back via PriorWorkDir on the next claim.
+	var agentSessionID string
+	if agentID != "" {
+		session, err := d.client.CreateAgentSession(ctx, task.WorkspaceID, CreateAgentSessionRequest{
+			AgentID:         agentID,
+			SessionKey:      fmt.Sprintf("agent:%s:task:%s", agentID, task.ID),
+			Kind:            agentSessionKind(task),
+			Status:          "running",
+			ParentSessionID: task.SourceSessionID,
+			IssueID:         task.IssueID,
+			ChatSessionID:   task.ChatSessionID,
+			TaskID:          task.ID,
+			RuntimeID:       task.RuntimeID,
+			WorkDir:         env.WorkDir,
+			RoutingContext: map[string]any{
+				"provider":          provider,
+				"source_agent_id":   task.SourceAgentID,
+				"source_session_id": task.SourceSessionID,
+				"group_id":          task.GroupID,
+				"group_thread_id":   task.GroupThreadID,
+			},
+			Metadata: map[string]any{
+				"agent_workspace": agentWorkspaceDir,
+			},
+		})
+		if err != nil {
+			return TaskResult{}, fmt.Errorf("create agent session: %w", err)
+		}
+		if session != nil {
+			agentSessionID = session.ID
+		}
+	}
 
 	prompt := BuildPrompt(task)
+	if queuedMessages := d.consumeQueuedAgentSessionMessages(ctx, task.WorkspaceID, agentID, taskLog); len(queuedMessages) > 0 {
+		prompt = appendQueuedAgentSessionMessages(prompt, queuedMessages)
+	}
 
 	// Pass the daemon's auth credentials and context so the spawned agent CLI
 	// can call the Multica API and the local daemon (e.g. `multica repo checkout`).
@@ -1584,14 +1739,18 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// per-agent. When one daemon hosts multiple agents, slots index shared
 	// daemon-level resources such as GPUs.
 	agentEnv := map[string]string{
-		"MULTICA_TOKEN":        d.client.Token(),
-		"MULTICA_SERVER_URL":   d.cfg.ServerBaseURL,
-		"MULTICA_DAEMON_PORT":  fmt.Sprintf("%d", d.cfg.HealthPort),
-		"MULTICA_WORKSPACE_ID": task.WorkspaceID,
-		"MULTICA_AGENT_NAME":   agentName,
-		"MULTICA_AGENT_ID":     task.AgentID,
-		"MULTICA_TASK_ID":      task.ID,
-		"MULTICA_TASK_SLOT":    strconv.Itoa(slot),
+		"MULTICA_TOKEN":            d.client.Token(),
+		"MULTICA_SERVER_URL":       d.cfg.ServerBaseURL,
+		"MULTICA_DAEMON_PORT":      fmt.Sprintf("%d", d.cfg.HealthPort),
+		"MULTICA_WORKSPACE_ID":     task.WorkspaceID,
+		"MULTICA_AGENT_NAME":       agentName,
+		"MULTICA_AGENT_ID":         agentID,
+		"MULTICA_AGENT_SESSION_ID": agentSessionID,
+		"MULTICA_TASK_ID":          task.ID,
+		"MULTICA_TASK_SLOT":        strconv.Itoa(slot),
+	}
+	if agentWorkspaceDir != "" {
+		agentEnv["MULTICA_AGENT_WORKSPACE"] = agentWorkspaceDir
 	}
 	if task.AutopilotRunID != "" {
 		agentEnv["MULTICA_AUTOPILOT_RUN_ID"] = task.AutopilotRunID
@@ -1688,6 +1847,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		CustomArgs:                customArgs,
 		McpConfig:                 mcpConfig,
 	}
+	if task.SubagentTimeoutSeconds > 0 {
+		execOpts.Timeout = time.Duration(task.SubagentTimeoutSeconds) * time.Second
+	}
+	if task.GroupTimeoutSeconds > 0 {
+		execOpts.Timeout = time.Duration(task.GroupTimeoutSeconds) * time.Second
+	}
 	// openclaw loads its bootstrap files (AGENTS.md, SOUL.md, ...) from its own
 	// workspace dir rather than the task workdir, so the AGENTS.md written by
 	// execenv.InjectRuntimeConfig is never read. Pass agent instructions inline
@@ -1695,7 +1860,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// Other providers already surface instructions through their runtime config
 	// file and don't need this.
 	if provider == "openclaw" {
-		execOpts.SystemPrompt = instructions
+		execOpts.SystemPrompt = strings.TrimSpace(strings.Join([]string{instructions, agentProfilePrompt}, "\n\n"))
 	}
 
 	result, tools, err := d.executeAndDrain(ctx, backend, prompt, execOpts, taskLog, task.ID)
@@ -2162,6 +2327,35 @@ func convertSkillsForEnv(skills []SkillData) []execenv.SkillContextForEnv {
 		}
 	}
 	return result
+}
+
+func convertAgentProfileFilesForEnv(files []AgentProfileFileData) []execenv.AgentProfileFileForEnv {
+	if len(files) == 0 {
+		return nil
+	}
+	result := make([]execenv.AgentProfileFileForEnv, len(files))
+	for i, f := range files {
+		result[i] = execenv.AgentProfileFileForEnv{
+			FileName: f.FileName,
+			Content:  f.Content,
+		}
+	}
+	return result
+}
+
+func agentSessionKind(task Task) string {
+	switch {
+	case task.GroupPrompt != "":
+		return "group_thread"
+	case task.SubagentPrompt != "":
+		return "subagent"
+	case task.ChatSessionID != "":
+		return "chat"
+	case task.IssueID != "":
+		return "issue_task"
+	default:
+		return "main"
+	}
 }
 
 // isBlockedEnvKey returns true if the key must not be overridden by user-

@@ -201,6 +201,28 @@ func buildMetaSkillContent(provider string, ctx TaskContextForEnv) string {
 		b.WriteString("- If asked to perform actions (create issues, update status, etc.), use the appropriate CLI commands\n")
 		b.WriteString("- If the task requires code changes, use `multica repo checkout <url>` to get the code first. Use `--ref <branch-or-sha>` when you need an exact revision\n")
 		b.WriteString("- Keep responses concise and direct\n\n")
+	} else if ctx.GroupPrompt != "" {
+		b.WriteString("**This is an agent group coordinator task.** You are responsible for driving a private team discussion and returning one synthesized answer.\n\n")
+		if ctx.GroupThreadID != "" {
+			fmt.Fprintf(&b, "- Group thread ID: `%s`\n", ctx.GroupThreadID)
+		}
+		if ctx.GroupTimeoutSeconds > 0 {
+			fmt.Fprintf(&b, "- This group run has a timeout of %d seconds.\n", ctx.GroupTimeoutSeconds)
+		}
+		b.WriteString("- Use `multica session send` for true cross-agent A2A collaboration with an existing durable session; use `multica session spawn` only for one-shot child subagent work that can be discarded after completion.\n")
+		b.WriteString("- The group thread should show every handoff and returned result as `@agent-name` style conversation events.\n")
+		b.WriteString("- If you delegate or spawn work, wait for the delegated agent's A2A reply before writing the final synthesis or completing the coordinator task.\n")
+		b.WriteString("- Keep internal discussion out of issue comments until you have a final result.\n\n")
+	} else if ctx.SubagentPrompt != "" {
+		b.WriteString("**This is a delegated subagent task.** Another agent assigned you a bounded task through the A2A session runtime.\n\n")
+		if ctx.SourceSessionID != "" {
+			fmt.Fprintf(&b, "- Send your answer back to the parent session with `multica session report %s --content <summary>`.\n", ctx.SourceSessionID)
+		}
+		if ctx.SubagentTimeoutSeconds > 0 {
+			fmt.Fprintf(&b, "- This delegated run has a timeout of %d seconds.\n", ctx.SubagentTimeoutSeconds)
+		}
+		b.WriteString("- Keep the answer focused on the delegated prompt. Include evidence and file paths when relevant.\n")
+		b.WriteString("- Do not post a user-facing issue comment unless the delegated prompt explicitly asks you to.\n\n")
 	} else if ctx.QuickCreatePrompt != "" {
 		// Quick-create task: detailed field / output rules live in the
 		// per-turn prompt (BuildPrompt → buildQuickCreatePrompt) so they
@@ -323,6 +345,10 @@ func buildMetaSkillContent(provider string, ctx TaskContextForEnv) string {
 	switch {
 	case ctx.AutopilotRunID != "":
 		b.WriteString("This is a run-only autopilot task, so there may be no issue comment to post. Your final assistant output is captured automatically as the autopilot run result. Keep it concise and state the outcome.\n")
+	case ctx.GroupPrompt != "":
+		b.WriteString("This is an agent group coordinator task. Produce one final synthesis for the user or related issue, including evidence and any delegated agent contributions. If you delegated work, wait for the delegated A2A replies before final synthesis.\n")
+	case ctx.SubagentPrompt != "":
+		b.WriteString("This is a delegated subagent task. Send the final answer back to the source session with `multica session report` or `multica session send`; the parent agent is responsible for user-facing synthesis.\n")
 	case ctx.QuickCreatePrompt != "":
 		b.WriteString("This is a quick-create task. There is NO existing issue to comment on. Your final stdout is captured automatically and the platform writes the user's success/failure inbox notification based on whether `multica issue create` succeeded.\n\n")
 		b.WriteString("- Do NOT call `multica issue comment add` — the issue you just created has no conversation context for this run.\n")

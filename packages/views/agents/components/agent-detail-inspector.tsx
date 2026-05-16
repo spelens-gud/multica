@@ -23,6 +23,7 @@ import { timeAgo } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { Input } from "@multica/ui/components/ui/input";
+import { Textarea } from "@multica/ui/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -442,7 +443,7 @@ function DescriptionEditorBody({
         <DialogTitle>Edit description</DialogTitle>
       </DialogHeader>
       <div className="flex flex-col gap-2">
-        <textarea
+        <Textarea
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -564,7 +565,7 @@ function InlineEditPopover({
               className="h-8"
             />
           ) : (
-            <textarea
+            <Textarea
               autoFocus
               value={draft}
               onChange={(e) => {

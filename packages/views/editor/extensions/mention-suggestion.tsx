@@ -15,6 +15,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getCurrentWsId } from "@multica/core/platform";
 import { flattenIssueBuckets, issueKeys } from "@multica/core/issues/queries";
 import { workspaceKeys } from "@multica/core/workspace/queries";
+import { agentGroupKeys } from "@multica/core/agents";
 import { useAuthStore } from "@multica/core/auth";
 import { canAssignAgentToIssue } from "@multica/core/permissions";
 import { api } from "@multica/core/api";
@@ -23,6 +24,7 @@ import type {
   ListIssuesCache,
   MemberWithUser,
   Agent,
+  AgentGroup,
 } from "@multica/core/types";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { StatusIcon } from "../../issues/components/status-icon";
@@ -42,7 +44,7 @@ import {
 export interface MentionItem {
   id: string;
   label: string;
-  type: "member" | "agent" | "issue" | "all";
+  type: "member" | "agent" | "agent_group" | "issue" | "all";
   /** Secondary text shown beside the label (e.g. issue title) */
   description?: string;
   /** Issue status for StatusIcon rendering */
@@ -70,11 +72,14 @@ interface MentionGroup {
 
 function groupItems(items: MentionItem[]): MentionGroup[] {
   const users: MentionItem[] = [];
+  const agentGroups: MentionItem[] = [];
   const issues: MentionItem[] = [];
 
   for (const item of items) {
     if (item.type === "issue") {
       issues.push(item);
+    } else if (item.type === "agent_group") {
+      agentGroups.push(item);
     } else {
       users.push(item);
     }
@@ -82,6 +87,8 @@ function groupItems(items: MentionItem[]): MentionGroup[] {
 
   const groups: MentionGroup[] = [];
   if (users.length > 0) groups.push({ label: "Users", items: users });
+  if (agentGroups.length > 0)
+    groups.push({ label: "Agent Groups", items: agentGroups });
   if (issues.length > 0) groups.push({ label: "Issues", items: issues });
   return groups;
 }
@@ -178,7 +185,10 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
     const displayItems = useMemo(() => {
       const currentServerIssueItems =
         searchedIssueQuery === normalizedQuery ? serverIssueItems : [];
-      return mergeMentionItems(items, currentServerIssueItems).slice(0, MAX_ITEMS);
+      return mergeMentionItems(items, currentServerIssueItems).slice(
+        0,
+        MAX_ITEMS,
+      );
     }, [items, normalizedQuery, searchedIssueQuery, serverIssueItems]);
 
     useEffect(() => {
@@ -255,7 +265,9 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
                   item={item}
                   selected={idx === selectedIndex}
                   onSelect={() => selectItem(idx)}
-                  buttonRef={(el) => { itemRefs.current[idx] = el; }}
+                  buttonRef={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
                 />
               );
             })}
@@ -324,7 +336,14 @@ function MentionRow({
       />
       <span className="truncate font-medium">{item.label}</span>
       {item.type === "agent" && (
-        <Badge variant="outline" className="ml-auto text-[10px] h-4 px-1.5">Agent</Badge>
+        <Badge variant="outline" className="ml-auto text-[10px] h-4 px-1.5">
+          Agent
+        </Badge>
+      )}
+      {item.type === "agent_group" && (
+        <Badge variant="secondary" className="ml-auto text-[10px] h-4 px-1.5">
+          Group
+        </Badge>
       )}
     </button>
   );
@@ -334,7 +353,9 @@ function MentionRow({
 // Suggestion config factory
 // ---------------------------------------------------------------------------
 
-function issueToMention(i: Pick<Issue, "id" | "identifier" | "title" | "status">): MentionItem {
+function issueToMention(
+  i: Pick<Issue, "id" | "identifier" | "title" | "status">,
+): MentionItem {
   return {
     id: i.id,
     label: i.identifier,
@@ -344,10 +365,9 @@ function issueToMention(i: Pick<Issue, "id" | "identifier" | "title" | "status">
   };
 }
 
-export function createMentionSuggestion(qc: QueryClient): Omit<
-  SuggestionOptions<MentionItem>,
-  "editor"
-> {
+export function createMentionSuggestion(
+  qc: QueryClient,
+): Omit<SuggestionOptions<MentionItem>, "editor"> {
   // Renderer/popup instances live in this closure so each ContentEditor owns
   // its own TipTap suggestion popup lifecycle.
   let renderer: ReactRenderer<MentionListRef> | null = null;
@@ -360,10 +380,17 @@ export function createMentionSuggestion(qc: QueryClient): Omit<
     const wsId = getCurrentWsId();
     if (!wsId) return [];
 
-    const members: MemberWithUser[] = qc.getQueryData(workspaceKeys.members(wsId)) ?? [];
+    const members: MemberWithUser[] =
+      qc.getQueryData(workspaceKeys.members(wsId)) ?? [];
     const agents: Agent[] = qc.getQueryData(workspaceKeys.agents(wsId)) ?? [];
-    const cachedResponse = qc.getQueryData<ListIssuesCache>(issueKeys.list(wsId));
-    const cachedIssues: Issue[] = cachedResponse ? flattenIssueBuckets(cachedResponse) : [];
+    const groups: AgentGroup[] =
+      qc.getQueryData(agentGroupKeys.list(wsId)) ?? [];
+    const cachedResponse = qc.getQueryData<ListIssuesCache>(
+      issueKeys.list(wsId),
+    );
+    const cachedIssues: Issue[] = cachedResponse
+      ? flattenIssueBuckets(cachedResponse)
+      : [];
 
     // Read current user identity imperatively — this factory runs outside
     // React render so we can't useAuthStore() as a hook here. The Proxy in
@@ -371,8 +398,7 @@ export function createMentionSuggestion(qc: QueryClient): Omit<
     // store. Used to gate personal agents in the @mention list so members
     // don't see (or auto-complete) agents they couldn't assign anyway.
     const userId = useAuthStore.getState().user?.id ?? null;
-    const myRole =
-      members.find((m) => m.user_id === userId)?.role ?? null;
+    const myRole = members.find((m) => m.user_id === userId)?.role ?? null;
 
     const q = query.toLowerCase();
 
@@ -398,6 +424,17 @@ export function createMentionSuggestion(qc: QueryClient): Omit<
       )
       .map((a) => ({ id: a.id, label: a.name, type: "agent" as const }));
 
+    const agentGroupItems: MentionItem[] = groups
+      .filter(
+        (g) => g.status !== "archived" && g.name.toLowerCase().includes(q),
+      )
+      .map((g) => ({
+        id: g.id,
+        label: g.name,
+        type: "agent_group" as const,
+        description: g.description,
+      }));
+
     // Members and agents share a single ranked list — recently mentioned
     // targets come first regardless of type, with an alphabetical fallback
     // for everyone the user hasn't mentioned yet on this device.
@@ -417,7 +454,7 @@ export function createMentionSuggestion(qc: QueryClient): Omit<
       )
       .map(issueToMention);
 
-    return [...allItem, ...userItems, ...issueItems];
+    return [...allItem, ...userItems, ...agentGroupItems, ...issueItems];
   }
 
   return {

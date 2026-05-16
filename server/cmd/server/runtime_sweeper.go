@@ -60,6 +60,7 @@ func runRuntimeSweeper(ctx context.Context, queries *db.Queries, liveness handle
 		case <-ticker.C:
 			sweepStaleRuntimes(ctx, queries, liveness, taskSvc, bus)
 			sweepStaleTasks(ctx, queries, taskSvc, bus)
+			sweepTimedOutAgentDelegations(ctx, taskSvc)
 			gcRuntimes(ctx, queries, bus)
 		}
 	}
@@ -222,6 +223,16 @@ func sweepStaleTasks(ctx context.Context, queries *db.Queries, taskSvc *service.
 
 	slog.Info("task sweeper: failed stale tasks", "count", len(failedTasks))
 	taskSvc.HandleFailedTasks(ctx, failedTasks)
+}
+
+func sweepTimedOutAgentDelegations(ctx context.Context, taskSvc *service.TaskService) {
+	if taskSvc == nil {
+		return
+	}
+	expired := taskSvc.SweepTimedOutAgentDelegations(ctx)
+	if expired > 0 {
+		slog.Info("agent group delegation sweeper: failed timed-out delegations", "count", expired)
+	}
 }
 
 // broadcastFailedTasks is preserved as a thin shim for the integration tests

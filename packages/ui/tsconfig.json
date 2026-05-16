@@ -4,6 +4,13 @@
     "outDir": "dist",
     "rootDir": ".",
     "paths": {
+      "@multica/ui/components": ["./components"],
+      "@multica/ui/components/*": ["./components/*"],
+      "@multica/ui/hooks": ["./hooks"],
+      "@multica/ui/hooks/*": ["./hooks/*"],
+      "@multica/ui/lib": ["./lib"],
+      "@multica/ui/lib/*": ["./lib/*"],
+      "@multica/ui/lib/utils": ["./lib/utils.ts"],
       "@/lib/utils": ["./lib/utils.ts"],
       "@/hooks/*": ["./hooks/*"],
       "@/components/ui/*": ["./components/ui/*"]

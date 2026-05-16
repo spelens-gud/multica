@@ -52,7 +52,7 @@ export function ActorAvatar({
       name={getActorName(actorType, actorId)}
       initials={getActorInitials(actorType, actorId)}
       avatarUrl={getActorAvatarUrl(actorType, actorId)}
-      isAgent={actorType === "agent"}
+      isAgent={actorType === "agent" || actorType === "agent_group"}
       size={size}
       className={className}
     />

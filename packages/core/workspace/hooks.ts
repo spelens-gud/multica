@@ -3,11 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "../hooks";
 import { memberListOptions, agentListOptions } from "./queries";
+import { agentGroupsOptions } from "../agents/queries";
 
 export function useActorName() {
   const wsId = useWorkspaceId();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  const { data: groups = [] } = useQuery(agentGroupsOptions(wsId));
 
   const getMemberName = (userId: string) => {
     const m = members.find((m) => m.user_id === userId);
@@ -19,9 +21,15 @@ export function useActorName() {
     return a?.name ?? "Unknown Agent";
   };
 
+  const getAgentGroupName = (groupId: string) => {
+    const g = groups.find((g) => g.id === groupId);
+    return g?.name ?? "Unknown Group";
+  };
+
   const getActorName = (type: string, id: string) => {
     if (type === "member") return getMemberName(id);
     if (type === "agent") return getAgentName(id);
+    if (type === "agent_group") return getAgentGroupName(id);
     return "System";
   };
 
@@ -38,8 +46,9 @@ export function useActorName() {
   const getActorAvatarUrl = (type: string, id: string): string | null => {
     if (type === "member") return members.find((m) => m.user_id === id)?.avatar_url ?? null;
     if (type === "agent") return agents.find((a) => a.id === id)?.avatar_url ?? null;
+    if (type === "agent_group") return groups.find((g) => g.id === id)?.avatar_url ?? null;
     return null;
   };
 
-  return { getMemberName, getAgentName, getActorName, getActorInitials, getActorAvatarUrl };
+  return { getMemberName, getAgentName, getAgentGroupName, getActorName, getActorInitials, getActorAvatarUrl };
 }

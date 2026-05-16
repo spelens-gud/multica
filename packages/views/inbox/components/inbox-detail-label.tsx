@@ -12,6 +12,7 @@ const typeLabels: Record<InboxItemType, string> = {
   assignee_changed: "Assignee changed",
   status_changed: "Status changed",
   priority_changed: "Priority changed",
+  start_date_changed: "Start date changed",
   due_date_changed: "Due date changed",
   new_comment: "New comment",
   mentioned: "Mentioned",
@@ -79,6 +80,10 @@ export function InboxDetailLabel({ item }: { item: InboxItem }) {
     case "due_date_changed": {
       if (details.to) return <span>Set due date to {shortDate(details.to)}</span>;
       return <span>Removed due date</span>;
+    }
+    case "start_date_changed": {
+      if (details.to) return <span>Set start date to {shortDate(details.to)}</span>;
+      return <span>Removed start date</span>;
     }
     case "new_comment": {
       if (item.body) return <span>{item.body}</span>;

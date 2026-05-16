@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Lock, UserMinus } from "lucide-react";
+import { Lock, UserMinus, Users } from "lucide-react";
 import type { Agent, IssueAssigneeType, UpdateIssueRequest } from "@multica/core/types";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import { canAssignAgentToIssue } from "@multica/core/permissions";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { agentGroupsOptions } from "@multica/core/agents";
 import { memberListOptions, agentListOptions, assigneeFrequencyOptions } from "@multica/core/workspace/queries";
 import { ActorAvatar } from "../../../common/actor-avatar";
 import {
@@ -62,6 +63,7 @@ export function AssigneePicker({
   const wsId = useWorkspaceId();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  const { data: groups = [] } = useQuery(agentGroupsOptions(wsId));
   const { data: frequency = [] } = useQuery(assigneeFrequencyOptions(wsId));
   const { getActorName } = useActorName();
 
@@ -86,6 +88,9 @@ export function AssigneePicker({
   const filteredAgents = agents
     .filter((a) => !a.archived_at && a.name.toLowerCase().includes(query))
     .sort((a, b) => getFreq("agent", b.id) - getFreq("agent", a.id));
+  const filteredGroups = groups
+    .filter((g) => g.status !== "archived" && g.name.toLowerCase().includes(query))
+    .sort((a, b) => getFreq("agent_group", b.id) - getFreq("agent_group", a.id));
 
   const isSelected = (type: string, id: string) =>
     assigneeType === type && assigneeId === id;
@@ -195,8 +200,31 @@ export function AssigneePicker({
         </PickerSection>
       )}
 
+      {/* Agent groups */}
+      {filteredGroups.length > 0 && (
+        <PickerSection label="Agent Groups">
+          {filteredGroups.map((g) => (
+            <PickerItem
+              key={g.id}
+              selected={isSelected("agent_group", g.id)}
+              onClick={() => {
+                onUpdate({
+                  assignee_type: "agent_group",
+                  assignee_id: g.id,
+                });
+                setOpen(false);
+              }}
+            >
+              <Users className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>{g.name}</span>
+            </PickerItem>
+          ))}
+        </PickerSection>
+      )}
+
       {filteredMembers.length === 0 &&
         filteredAgents.length === 0 &&
+        filteredGroups.length === 0 &&
         filter && <PickerEmpty />}
     </PropertyPicker>
   );

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -17,8 +18,9 @@ import (
 // ---------------------------------------------------------------------------
 
 type CreateChatSessionRequest struct {
-	AgentID string `json:"agent_id"`
-	Title   string `json:"title"`
+	AgentID      string `json:"agent_id"`
+	AgentGroupID string `json:"agent_group_id"`
+	Title        string `json:"title"`
 }
 
 func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
@@ -33,12 +35,12 @@ func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.AgentID == "" {
-		writeError(w, http.StatusBadRequest, "agent_id is required")
+	if req.AgentID == "" && req.AgentGroupID == "" {
+		writeError(w, http.StatusBadRequest, "agent_id or agent_group_id is required")
 		return
 	}
-	agentID, ok := parseUUIDOrBadRequest(w, req.AgentID, "agent_id")
-	if !ok {
+	if req.AgentID != "" && req.AgentGroupID != "" {
+		writeError(w, http.StatusBadRequest, "agent_id and agent_group_id are mutually exclusive")
 		return
 	}
 	workspaceUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
@@ -46,7 +48,38 @@ func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Verify agent exists in workspace.
+	var agentID pgtype.UUID
+	var agentGroupID pgtype.UUID
+	targetType := "agent"
+	if req.AgentGroupID != "" {
+		groupID, ok := parseUUIDOrBadRequest(w, req.AgentGroupID, "agent_group_id")
+		if !ok {
+			return
+		}
+		group, err := h.Queries.GetAgentGroupInWorkspace(r.Context(), db.GetAgentGroupInWorkspaceParams{
+			ID:          groupID,
+			WorkspaceID: workspaceUUID,
+		})
+		if err != nil {
+			writeError(w, http.StatusNotFound, "agent group not found")
+			return
+		}
+		if group.Status == "archived" {
+			writeError(w, http.StatusBadRequest, "agent group is archived")
+			return
+		}
+		agentID = group.CoordinatorAgentID
+		agentGroupID = group.ID
+		targetType = "agent_group"
+	} else {
+		parsedAgentID, ok := parseUUIDOrBadRequest(w, req.AgentID, "agent_id")
+		if !ok {
+			return
+		}
+		agentID = parsedAgentID
+	}
+
+	// Verify the selected runtime target exists in workspace.
 	agent, err := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{
 		ID:          agentID,
 		WorkspaceID: workspaceUUID,
@@ -61,10 +94,12 @@ func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	session, err := h.Queries.CreateChatSession(r.Context(), db.CreateChatSessionParams{
-		WorkspaceID: workspaceUUID,
-		AgentID:     agentID,
-		CreatorID:   parseUUID(userID),
-		Title:       req.Title,
+		WorkspaceID:  workspaceUUID,
+		AgentID:      agentID,
+		CreatorID:    parseUUID(userID),
+		Title:        req.Title,
+		TargetType:   pgtype.Text{String: targetType, Valid: true},
+		AgentGroupID: agentGroupID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create chat session")
@@ -98,15 +133,17 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 		resp = make([]ChatSessionResponse, len(rows))
 		for i, s := range rows {
 			resp[i] = ChatSessionResponse{
-				ID:          uuidToString(s.ID),
-				WorkspaceID: uuidToString(s.WorkspaceID),
-				AgentID:     uuidToString(s.AgentID),
-				CreatorID:   uuidToString(s.CreatorID),
-				Title:       s.Title,
-				Status:      s.Status,
-				HasUnread:   s.HasUnread,
-				CreatedAt:   timestampToString(s.CreatedAt),
-				UpdatedAt:   timestampToString(s.UpdatedAt),
+				ID:           uuidToString(s.ID),
+				WorkspaceID:  uuidToString(s.WorkspaceID),
+				AgentID:      uuidToString(s.AgentID),
+				AgentGroupID: uuidToPtr(s.AgentGroupID),
+				TargetType:   s.TargetType,
+				CreatorID:    uuidToString(s.CreatorID),
+				Title:        s.Title,
+				Status:       s.Status,
+				HasUnread:    s.HasUnread,
+				CreatedAt:    timestampToString(s.CreatedAt),
+				UpdatedAt:    timestampToString(s.UpdatedAt),
 			}
 		}
 	} else {
@@ -121,15 +158,17 @@ func (h *Handler) ListChatSessions(w http.ResponseWriter, r *http.Request) {
 		resp = make([]ChatSessionResponse, len(rows))
 		for i, s := range rows {
 			resp[i] = ChatSessionResponse{
-				ID:          uuidToString(s.ID),
-				WorkspaceID: uuidToString(s.WorkspaceID),
-				AgentID:     uuidToString(s.AgentID),
-				CreatorID:   uuidToString(s.CreatorID),
-				Title:       s.Title,
-				Status:      s.Status,
-				HasUnread:   s.HasUnread,
-				CreatedAt:   timestampToString(s.CreatedAt),
-				UpdatedAt:   timestampToString(s.UpdatedAt),
+				ID:           uuidToString(s.ID),
+				WorkspaceID:  uuidToString(s.WorkspaceID),
+				AgentID:      uuidToString(s.AgentID),
+				AgentGroupID: uuidToPtr(s.AgentGroupID),
+				TargetType:   s.TargetType,
+				CreatorID:    uuidToString(s.CreatorID),
+				Title:        s.Title,
+				Status:       s.Status,
+				HasUnread:    s.HasUnread,
+				CreatedAt:    timestampToString(s.CreatedAt),
+				UpdatedAt:    timestampToString(s.UpdatedAt),
 			}
 		}
 	}
@@ -294,6 +333,24 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	if session.Status != "active" {
 		writeError(w, http.StatusBadRequest, "chat session is archived")
 		return
+	}
+	if session.TargetType == "agent_group" && session.AgentGroupID.Valid {
+		group, err := h.Queries.GetAgentGroupInWorkspace(r.Context(), db.GetAgentGroupInWorkspaceParams{
+			ID:          session.AgentGroupID,
+			WorkspaceID: parseUUID(workspaceID),
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "agent group is not available")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "failed to load agent group")
+			return
+		}
+		if group.Status != "active" {
+			writeError(w, http.StatusBadRequest, "agent group is archived")
+			return
+		}
 	}
 
 	// Create the user message first so the daemon can always find it.
@@ -539,12 +596,14 @@ func (h *Handler) CancelTaskByUser(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 type ChatSessionResponse struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
-	AgentID     string `json:"agent_id"`
-	CreatorID   string `json:"creator_id"`
-	Title       string `json:"title"`
-	Status      string `json:"status"`
+	ID           string  `json:"id"`
+	WorkspaceID  string  `json:"workspace_id"`
+	AgentID      string  `json:"agent_id"`
+	AgentGroupID *string `json:"agent_group_id"`
+	TargetType   string  `json:"target_type"`
+	CreatorID    string  `json:"creator_id"`
+	Title        string  `json:"title"`
+	Status       string  `json:"status"`
 	// Only populated by list endpoints — single-session fetches return false.
 	HasUnread bool   `json:"has_unread"`
 	CreatedAt string `json:"created_at"`
@@ -568,14 +627,16 @@ type ChatMessageResponse struct {
 
 func chatSessionToResponse(s db.ChatSession) ChatSessionResponse {
 	return ChatSessionResponse{
-		ID:          uuidToString(s.ID),
-		WorkspaceID: uuidToString(s.WorkspaceID),
-		AgentID:     uuidToString(s.AgentID),
-		CreatorID:   uuidToString(s.CreatorID),
-		Title:       s.Title,
-		Status:      s.Status,
-		CreatedAt:   timestampToString(s.CreatedAt),
-		UpdatedAt:   timestampToString(s.UpdatedAt),
+		ID:           uuidToString(s.ID),
+		WorkspaceID:  uuidToString(s.WorkspaceID),
+		AgentID:      uuidToString(s.AgentID),
+		AgentGroupID: uuidToPtr(s.AgentGroupID),
+		TargetType:   s.TargetType,
+		CreatorID:    uuidToString(s.CreatorID),
+		Title:        s.Title,
+		Status:       s.Status,
+		CreatedAt:    timestampToString(s.CreatedAt),
+		UpdatedAt:    timestampToString(s.UpdatedAt),
 	}
 }
 
