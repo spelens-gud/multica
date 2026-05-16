@@ -33,6 +33,7 @@ import { ProjectResourcesSection } from "./project-resources-section";
 import { IssuesHeader } from "../../issues/components/issues-header";
 import { BoardView } from "../../issues/components/board-view";
 import { ListView } from "../../issues/components/list-view";
+import { ProjectGanttView } from "./project-gantt-view";
 import { BatchActionToolbar } from "../../issues/components/batch-action-toolbar";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button } from "@multica/ui/components/ui/button";
@@ -192,6 +193,11 @@ function ProjectIssuesContent({
           myIssuesFilter={filter}
           projectId={projectId}
         />
+      ) : viewMode === "gantt" ? (
+        <ProjectGanttView
+          issues={issues}
+          childProgressMap={childProgressMap}
+        />
       ) : (
         <ListView
           issues={issues}
@@ -256,7 +262,7 @@ function ProjectIssuesSurface({
 
   return (
     <>
-      <IssuesHeader scopedIssues={projectIssues} />
+      <IssuesHeader scopedIssues={projectIssues} viewModes={["board", "list", "gantt"]} />
       <ProjectIssuesContent
         projectId={projectId}
         projectIssues={projectIssues}
