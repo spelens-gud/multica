@@ -110,7 +110,6 @@ type NavKey =
   | "autopilots"
   | "agents"
   | "teams"
-  | "squads"
   | "usage"
   | "runtimes"
   | "skills"
@@ -125,7 +124,6 @@ type NavLabelKey =
   | "autopilots"
   | "agents"
   | "teams"
-  | "squads"
   | "usage"
   | "runtimes"
   | "skills"
@@ -142,7 +140,6 @@ const workspaceNav: { key: NavKey; labelKey: NavLabelKey; icon: typeof Inbox }[]
   { key: "autopilots", labelKey: "autopilots", icon: Zap },
   { key: "agents", labelKey: "agents", icon: Bot },
   { key: "teams", labelKey: "teams", icon: Users },
-  { key: "squads", labelKey: "squads", icon: Users },
   { key: "usage", labelKey: "usage", icon: BarChart3 },
 ];
 

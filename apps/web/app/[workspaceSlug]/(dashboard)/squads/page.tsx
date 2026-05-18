@@ -1,1 +1,5 @@
-export { SquadsPage as default } from "@multica/views/squads";
+import { notFound } from "next/navigation";
+
+export default function SquadsRoute() {
+  notFound();
+}

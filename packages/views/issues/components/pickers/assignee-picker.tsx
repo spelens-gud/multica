@@ -9,7 +9,7 @@ import { canAssignAgentToIssue } from "@multica/core/permissions";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { agentGroupsOptions } from "@multica/core/agents";
-import { memberListOptions, agentListOptions, squadListOptions, assigneeFrequencyOptions } from "@multica/core/workspace/queries";
+import { memberListOptions, agentListOptions, assigneeFrequencyOptions } from "@multica/core/workspace/queries";
 import { ActorAvatar } from "../../../common/actor-avatar";
 import {
   PropertyPicker,
@@ -66,7 +66,6 @@ export function AssigneePicker({
   const wsId = useWorkspaceId();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
-  const { data: squads = [] } = useQuery(squadListOptions(wsId));
   const { data: groups = [] } = useQuery(agentGroupsOptions(wsId));
   const { data: frequency = [] } = useQuery(assigneeFrequencyOptions(wsId));
   const { getActorName } = useActorName();
@@ -92,9 +91,6 @@ export function AssigneePicker({
   const filteredAgents = agents
     .filter((a) => !a.archived_at && (a.name.toLowerCase().includes(query) || matchesPinyin(a.name, query)))
     .sort((a, b) => getFreq("agent", b.id) - getFreq("agent", a.id));
-  const filteredSquads = squads
-    .filter((s) => !s.archived_at && (s.name.toLowerCase().includes(query) || matchesPinyin(s.name, query)))
-    .sort((a, b) => getFreq("squad", b.id) - getFreq("squad", a.id));
   const filteredGroups = groups
     .filter((g) => g.status !== "archived" && (g.name.toLowerCase().includes(query) || matchesPinyin(g.name, query)))
     .sort((a, b) => getFreq("agent_group", b.id) - getFreq("agent_group", a.id));
@@ -207,29 +203,6 @@ export function AssigneePicker({
         </PickerSection>
       )}
 
-      {/* Squads — group ownership; assigning to a squad routes the issue to
-          its leader agent on the backend. */}
-      {filteredSquads.length > 0 && (
-        <PickerSection label={t(($) => $.pickers.assignee.squads_group)}>
-          {filteredSquads.map((s) => (
-            <PickerItem
-              key={s.id}
-              selected={isSelected("squad", s.id)}
-              onClick={() => {
-                onUpdate({
-                  assignee_type: "squad",
-                  assignee_id: s.id,
-                });
-                setOpen(false);
-              }}
-            >
-              <ActorAvatar actorType="squad" actorId={s.id} size={18} />
-              <span>{s.name}</span>
-            </PickerItem>
-          ))}
-        </PickerSection>
-      )}
-
       {/* Agent groups */}
       {filteredGroups.length > 0 && (
         <PickerSection label={t(($) => $.pickers.assignee.agent_groups_group)}>
@@ -254,7 +227,6 @@ export function AssigneePicker({
 
       {filteredMembers.length === 0 &&
         filteredAgents.length === 0 &&
-        filteredSquads.length === 0 &&
         filteredGroups.length === 0 &&
         filter && <PickerEmpty />}
     </PropertyPicker>

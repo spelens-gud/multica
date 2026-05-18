@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AtSign,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Trash2,
   Users,
   XCircle,
@@ -32,6 +33,8 @@ import {
 import { taskMessagesOptions } from "@multica/core/chat/queries";
 import { useTaskMessageStream } from "@multica/core/chat/use-task-message-stream";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useModalStore } from "@multica/core/modals";
+import { useWorkspacePaths } from "@multica/core/paths";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import type {
   Agent,
@@ -64,7 +67,6 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@multica/ui/components/ui/item";
-import { ScrollArea } from "@multica/ui/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -84,37 +86,187 @@ import {
   TimelineView,
 } from "../../common/task-timeline-view";
 import { PageHeader } from "../../layout/page-header";
+import { AppLink } from "../../navigation";
+import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 
 export function TeamRuntimePage() {
   const wsId = useWorkspaceId();
-  const qc = useQueryClient();
-  const [selectedGroupId, setSelectedGroupId] = useState("");
-  const [selectedThreadId, setSelectedThreadId] = useState("");
-  const [groupName, setGroupName] = useState("");
-  const [coordinatorId, setCoordinatorId] = useState("");
-  const [editName, setEditName] = useState("");
-  const [editCoordinatorId, setEditCoordinatorId] = useState("");
-  const [memberAgentId, setMemberAgentId] = useState("");
-  const [linkGroupId, setLinkGroupId] = useState("");
-  const [busy, setBusy] = useState("");
-
+  const paths = useWorkspacePaths();
+  const [search, setSearch] = useState("");
   const {
     data: groups = [],
     isLoading,
     refetch,
   } = useQuery(agentGroupsOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
-  const selectedGroup =
-    groups.find((g) => g.id === selectedGroupId) ?? groups[0] ?? null;
-  const groupId = selectedGroup?.id ?? "";
+
+  const agentsById = useMemo(() => {
+    const map = new Map<string, Agent>();
+    for (const agent of agents) map.set(agent.id, agent);
+    return map;
+  }, [agents]);
+
+  const filteredGroups = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return groups;
+    return groups.filter((group) => {
+      const coordinator = agentsById.get(group.coordinator_agent_id);
+      return (
+        group.name.toLowerCase().includes(query) ||
+        matchesPinyin(group.name, query) ||
+        group.description.toLowerCase().includes(query) ||
+        coordinator?.name.toLowerCase().includes(query)
+      );
+    });
+  }, [agentsById, groups, search]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader className="justify-between px-5">
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 text-muted-foreground" />
+          <h1 className="text-sm font-medium">群组</h1>
+          {!isLoading && groups.length > 0 ? (
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {groups.length}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => refetch()}
+          >
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => useModalStore.getState().open("create-agent-group")}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            新建群组
+          </Button>
+        </div>
+      </PageHeader>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {isLoading ? (
+          <LoadingRow />
+        ) : groups.length === 0 ? (
+          <Empty className="m-6 min-h-64 border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Users />
+              </EmptyMedia>
+              <EmptyTitle>还没有群组</EmptyTitle>
+              <EmptyDescription>
+                创建一个群组后，可以在详情页配置协调智能体、成员和委派关系。
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <>
+            <div className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="搜索群组..."
+                  className="h-8 w-64 pl-8 text-sm"
+                />
+              </div>
+              <span className="ml-auto font-mono text-xs tabular-nums text-muted-foreground/70">
+                {filteredGroups.length} / {groups.length}
+              </span>
+            </div>
+
+            {filteredGroups.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                没有匹配的群组
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto p-4">
+                <div className="grid gap-3">
+                  {filteredGroups.map((group) => (
+                    <AgentGroupListCard
+                      key={group.id}
+                      group={group}
+                      coordinator={agentsById.get(group.coordinator_agent_id)}
+                      href={paths.teamDetail(group.id)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AgentGroupListCard({
+  group,
+  coordinator,
+  href,
+}: {
+  group: AgentGroup;
+  coordinator?: Agent;
+  href: string;
+}) {
+  return (
+    <AppLink
+      href={href}
+      className="flex items-center gap-4 rounded-lg border p-4 transition-colors hover:bg-accent/50"
+    >
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <Users className="h-4 w-4" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium">{group.name}</p>
+        {group.description ? (
+          <p className="mt-0.5 truncate text-sm text-muted-foreground">
+            {group.description}
+          </p>
+        ) : null}
+        <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
+          {coordinator ? <span>协调：{coordinator.name}</span> : null}
+          <span>{group.coordination_mode}</span>
+        </div>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+    </AppLink>
+  );
+}
+
+export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
+  const wsId = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const qc = useQueryClient();
+  const [selectedThreadId, setSelectedThreadId] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editCoordinatorId, setEditCoordinatorId] = useState("");
+  const [memberAgentId, setMemberAgentId] = useState("");
+  const [linkGroupId, setLinkGroupId] = useState("");
+  const [busy, setBusy] = useState("");
+
+  const { data: groups = [] } = useQuery(agentGroupsOptions(wsId));
+  const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  const selectedGroup = groups.find((g) => g.id === groupId) ?? null;
+  const effectiveGroupId = selectedGroup?.id ?? groupId;
   const { data: members = [] } = useQuery(
-    agentGroupMembersOptions(wsId, groupId),
+    agentGroupMembersOptions(wsId, effectiveGroupId),
   );
-  const { data: links = [] } = useQuery(agentGroupLinksOptions(wsId, groupId));
+  const { data: links = [] } = useQuery(agentGroupLinksOptions(wsId, effectiveGroupId));
   const { data: threadRows = [] } = useQuery(
-    agentGroupThreadsOptions(wsId, groupId),
+    agentGroupThreadsOptions(wsId, effectiveGroupId),
   );
-  const threads = groupId ? threadRows : [];
+  const threads = effectiveGroupId ? threadRows : [];
   const selectedThread = groupId
     ? (threads.find((t) => t.id === selectedThreadId) ?? threads[0] ?? null)
     : null;
@@ -134,9 +286,6 @@ export function TeamRuntimePage() {
   const availableLinkGroups = groups.filter(
     (g) => g.id !== groupId && g.status !== "archived" && !linkedIds.has(g.id),
   );
-  const selectedCoordinatorName =
-    agents.find((a) => a.id === coordinatorId)?.name ?? "";
-
   useEffect(() => {
     setEditName(selectedGroup?.name ?? "");
     setEditCoordinatorId(selectedGroup?.coordinator_agent_id ?? "");
@@ -145,26 +294,6 @@ export function TeamRuntimePage() {
     selectedGroup?.name,
     selectedGroup?.coordinator_agent_id,
   ]);
-
-  const createGroup = async () => {
-    if (!groupName.trim() || !coordinatorId) return;
-    setBusy("create-group");
-    try {
-      const group = await api.createAgentGroup(wsId, {
-        name: groupName.trim(),
-        coordinator_agent_id: coordinatorId,
-        coordination_mode: "coordinator",
-      });
-      setGroupName("");
-      setSelectedGroupId(group.id);
-      await qc.invalidateQueries({ queryKey: agentGroupKeys.list(wsId) });
-      toast.success("Team created");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to create team");
-    } finally {
-      setBusy("");
-    }
-  };
 
   const addMember = async () => {
     if (!selectedGroup || !memberAgentId) return;
@@ -209,7 +338,6 @@ export function TeamRuntimePage() {
     setBusy("delete-group");
     try {
       await api.archiveAgentGroup(wsId, deletedGroupId);
-      setSelectedGroupId("");
       setSelectedThreadId("");
       await Promise.all([
         qc.invalidateQueries({ queryKey: agentGroupKeys.list(wsId) }),
@@ -333,108 +461,26 @@ export function TeamRuntimePage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageHeader>
-        <div>
-          <h1 className="text-sm font-semibold">Teams</h1>
-          <p className="text-xs text-muted-foreground">
-            Agent groups, delegation links, and private team runtime threads.
-          </p>
+      <PageHeader className="justify-between px-5">
+        <div className="flex items-center gap-2">
+          <AppLink
+            href={paths.teams()}
+            className="text-sm text-muted-foreground hover:text-foreground"
+          >
+            群组
+          </AppLink>
+          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+          <h1 className="text-sm font-semibold">
+            {selectedGroup?.name ?? "群组详情"}
+          </h1>
         </div>
       </PageHeader>
-      <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:overflow-hidden md:p-6">
-        <aside className="flex min-h-0 flex-col gap-3 rounded-md border bg-background p-3">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">Agent groups</p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => refetch()}
-            >
-              <RefreshCw className="h-4 w-4" />
-            </Button>
-          </div>
-          <div className="grid gap-2">
-            <Input
-              value={groupName}
-              onChange={(e) => setGroupName(e.target.value)}
-              placeholder="Team name"
-              className="h-8"
-            />
-            <Select
-              value={coordinatorId}
-              onValueChange={(value) => value && setCoordinatorId(value)}
-            >
-              <SelectTrigger className="w-full min-w-0" size="sm">
-                <SelectValue placeholder="Coordinator...">
-                  {selectedCoordinatorName || undefined}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {agents
-                  .filter((a) => !a.archived_at)
-                  .map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            <Button
-              type="button"
-              size="sm"
-              onClick={createGroup}
-              disabled={
-                !groupName.trim() || !coordinatorId || busy === "create-group"
-              }
-            >
-              {busy === "create-group" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-              Create
-            </Button>
-          </div>
-          <ScrollArea className="min-h-0 rounded-md border">
-            {isLoading ? (
-              <LoadingRow />
-            ) : (
-              <ItemGroup className="gap-1 p-2" data-size="sm">
-                {groups.map((group) => (
-                  <Item
-                    key={group.id}
-                    variant={group.id === groupId ? "muted" : "default"}
-                    size="sm"
-                    render={
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedGroupId(group.id);
-                          setSelectedThreadId("");
-                        }}
-                      />
-                    }
-                  >
-                    <ItemContent>
-                      <ItemTitle>{group.name}</ItemTitle>
-                      <ItemDescription>
-                        {group.coordination_mode}
-                      </ItemDescription>
-                    </ItemContent>
-                  </Item>
-                ))}
-              </ItemGroup>
-            )}
-          </ScrollArea>
-        </aside>
-
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
         <main className="grid min-h-0 min-w-0 gap-4 overflow-y-auto xl:grid-cols-[minmax(420px,1fr)_minmax(360px,420px)] xl:overflow-hidden">
           <section className="flex min-h-0 min-w-0 flex-col gap-4 xl:overflow-y-auto">
             {selectedGroup ? (
               <>
                 <GroupCard
-                  groupName={selectedGroup.name}
                   editName={editName}
                   editCoordinatorId={editCoordinatorId}
                   members={members}
@@ -508,7 +554,6 @@ function LoadingRow() {
 }
 
 function GroupCard(props: {
-  groupName: string;
   editName: string;
   editCoordinatorId: string;
   members: any[];
