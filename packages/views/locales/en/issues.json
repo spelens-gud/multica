@@ -338,7 +338,8 @@
       "search_placeholder": "Assign to...",
       "members_group": "Members",
       "agents_group": "Agents",
-      "squads_group": "Squads"
+      "squads_group": "Squads",
+      "agent_groups_group": "Agent Groups"
     },
     "due_date": {
       "trigger_label": "Due date",

@@ -329,7 +329,8 @@
       "search_placeholder": "分配给...",
       "members_group": "成员",
       "agents_group": "智能体",
-      "squads_group": "小队"
+      "squads_group": "小队",
+      "agent_groups_group": "智能体群组"
     },
     "due_date": {
       "trigger_label": "截止日期",
