@@ -30,4 +30,4 @@ CREATE INDEX idx_squad_member_entity ON squad_member(member_type, member_id);
 -- Extend issue assignee_type to support 'squad'.
 ALTER TABLE issue DROP CONSTRAINT IF EXISTS issue_assignee_type_check;
 ALTER TABLE issue ADD CONSTRAINT issue_assignee_type_check
-    CHECK (assignee_type IN ('member', 'agent', 'squad'));
+    CHECK (assignee_type IN ('member', 'agent', 'squad', 'agent_group'));

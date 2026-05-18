@@ -2203,8 +2203,7 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 		}
 		return 0, ""
 	default:
-		return http.StatusBadRequest, "assignee_type must be 'member', 'agent', or 'squad'"
-		return http.StatusBadRequest, "assignee_type must be 'member', 'agent', or 'agent_group'"
+		return http.StatusBadRequest, "assignee_type must be 'member', 'agent', 'squad', or 'agent_group'"
 	}
 }
 
