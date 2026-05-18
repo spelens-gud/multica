@@ -21,6 +21,7 @@ import { PageHeader } from "../../layout/page-header";
 import { IssuesHeader } from "./issues-header";
 import { BoardView } from "./board-view";
 import { ListView } from "./list-view";
+import { ProjectGanttView } from "../../projects/components/project-gantt-view";
 import { BatchActionToolbar } from "./batch-action-toolbar";
 import { useT } from "../../i18n";
 
@@ -181,7 +182,7 @@ export function IssuesPage() {
 
       <ViewStoreProvider store={useIssueViewStore}>
         {/* Header 2: Scope tabs + filters */}
-        <IssuesHeader scopedIssues={headerIssues} />
+        <IssuesHeader scopedIssues={headerIssues} viewModes={["board", "list", "gantt"]} />
 
         {/* Content: scrollable */}
         {headerIssues.length === 0 ? (
@@ -201,6 +202,11 @@ export function IssuesPage() {
                 visibleStatuses={visibleStatuses}
                 hiddenStatuses={hiddenStatuses}
                 onMoveIssue={handleMoveIssue}
+                childProgressMap={childProgressMap}
+              />
+            ) : viewMode === "gantt" ? (
+              <ProjectGanttView
+                issues={issues}
                 childProgressMap={childProgressMap}
               />
             ) : (

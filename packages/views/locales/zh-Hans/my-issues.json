@@ -29,9 +29,11 @@
     "card_properties": "卡片属性",
     "view_board": "看板视图",
     "view_list": "列表视图",
+    "view_gantt": "甘特图视图",
     "view_label": "视图",
     "view_board_short": "看板",
     "view_list_short": "列表",
+    "view_gantt_short": "甘特图",
     "sort_manual": "手动"
   },
   "errors": {

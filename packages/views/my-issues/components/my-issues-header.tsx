@@ -10,6 +10,7 @@ import {
   CircleDot,
   Columns3,
   Filter,
+  GanttChart,
   List,
   SignalHigh,
   SlidersHorizontal,
@@ -134,6 +135,13 @@ export function MyIssuesHeader({ allIssues }: { allIssues: Issue[] }) {
     assignee: "group_assignee",
   };
   const groupingLabel = t(($) => $.header[GROUPING_LABEL_KEY[grouping]]);
+  const ViewIcon = viewMode === "board" ? Columns3 : viewMode === "gantt" ? GanttChart : List;
+  const viewTooltip =
+    viewMode === "board"
+      ? t(($) => $.header.view_board)
+      : viewMode === "gantt"
+        ? t(($) => $.header.view_gantt)
+        : t(($) => $.header.view_list);
 
   return (
     <div className="flex h-12 shrink-0 items-center justify-between px-4">
@@ -397,20 +405,16 @@ export function MyIssuesHeader({ allIssues }: { allIssues: Issue[] }) {
               render={
                 <TooltipTrigger
                   render={
-                    <Button variant="outline" size="icon-sm" className="text-muted-foreground">
-                      {viewMode === "board" ? (
-                        <Columns3 className="size-4" />
-                      ) : (
-                        <List className="size-4" />
-                      )}
-                    </Button>
+	                    <Button variant="outline" size="icon-sm" className="text-muted-foreground">
+                      <ViewIcon className="size-4" />
+	                    </Button>
                   }
                 />
               }
-            />
-            <TooltipContent side="bottom">
-              {viewMode === "board" ? t(($) => $.header.view_board) : t(($) => $.header.view_list)}
-            </TooltipContent>
+	            />
+	            <TooltipContent side="bottom">
+	              {viewTooltip}
+	            </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
             <DropdownMenuGroup>
@@ -419,11 +423,15 @@ export function MyIssuesHeader({ allIssues }: { allIssues: Issue[] }) {
                 <Columns3 />
                 {t(($) => $.header.view_board_short)}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => act.setViewMode("list")}>
-                <List />
-                {t(($) => $.header.view_list_short)}
+	              <DropdownMenuItem onClick={() => act.setViewMode("list")}>
+	                <List />
+	                {t(($) => $.header.view_list_short)}
+	              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => act.setViewMode("gantt")}>
+                <GanttChart />
+                {t(($) => $.header.view_gantt_short)}
               </DropdownMenuItem>
-            </DropdownMenuGroup>
+	            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
