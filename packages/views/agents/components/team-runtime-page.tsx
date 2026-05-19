@@ -1,11 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 import {
   AtSign,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Clock,
+  FileText,
   Maximize2,
   Minimize2,
   Loader2,
@@ -24,6 +33,7 @@ import { api } from "@multica/core/api";
 import {
   agentGroupDelegationsOptions,
   agentGroupKeys,
+  agentGroupInstructionFilesOptions,
   agentGroupLinksOptions,
   agentGroupMembersOptions,
   agentGroupMessagesOptions,
@@ -32,6 +42,7 @@ import {
 } from "@multica/core/agents";
 import { taskMessagesOptions } from "@multica/core/chat/queries";
 import { useTaskMessageStream } from "@multica/core/chat/use-task-message-stream";
+import { useFileUpload } from "@multica/core/hooks/use-file-upload";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -59,11 +70,11 @@ import {
   EmptyTitle,
 } from "@multica/ui/components/ui/empty";
 import { Input } from "@multica/ui/components/ui/input";
+import { Textarea } from "@multica/ui/components/ui/textarea";
 import {
   Item,
   ItemActions,
   ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemTitle,
 } from "@multica/ui/components/ui/item";
@@ -79,6 +90,13 @@ import {
   StatusIndicator,
   StatusLabel,
 } from "@multica/ui/components/ui/status";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@multica/ui/components/ui/tabs";
+import { ActorAvatar as ActorAvatarBase } from "@multica/ui/components/common/actor-avatar";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { Markdown } from "../../common/markdown";
 import {
@@ -88,6 +106,13 @@ import {
 import { PageHeader } from "../../layout/page-header";
 import { AppLink } from "../../navigation";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
+
+const GROUP_INSTRUCTION_FILE_NAME = "GROUP.md" as const;
+const DEFAULT_GROUP_INSTRUCTIONS = `# GROUP
+
+- 说明这个群组负责什么。
+- 说明协调智能体如何拆分任务、何时委派、何时汇总。
+- 说明成员之间如何回传结果和升级阻塞。`;
 
 export function TeamRuntimePage() {
   const wsId = useWorkspaceId();
@@ -219,14 +244,25 @@ function AgentGroupListCard({
   coordinator?: Agent;
   href: string;
 }) {
+  const initials = group.name
+    .split(/\s+/)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
   return (
     <AppLink
       href={href}
       className="flex items-center gap-4 rounded-lg border p-4 transition-colors hover:bg-accent/50"
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-        <Users className="h-4 w-4" />
-      </div>
+      <ActorAvatarBase
+        name={group.name}
+        initials={initials}
+        avatarUrl={group.avatar_url}
+        isSquad
+        size={36}
+      />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{group.name}</p>
         {group.description ? (
@@ -250,9 +286,11 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
   const qc = useQueryClient();
   const [selectedThreadId, setSelectedThreadId] = useState("");
   const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
   const [editCoordinatorId, setEditCoordinatorId] = useState("");
   const [memberAgentId, setMemberAgentId] = useState("");
   const [linkGroupId, setLinkGroupId] = useState("");
+  const [groupInstructionContent, setGroupInstructionContent] = useState("");
   const [busy, setBusy] = useState("");
 
   const { data: groups = [] } = useQuery(agentGroupsOptions(wsId));
@@ -262,7 +300,12 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
   const { data: members = [] } = useQuery(
     agentGroupMembersOptions(wsId, effectiveGroupId),
   );
-  const { data: links = [] } = useQuery(agentGroupLinksOptions(wsId, effectiveGroupId));
+  const { data: instructionFiles = [] } = useQuery(
+    agentGroupInstructionFilesOptions(wsId, effectiveGroupId),
+  );
+  const { data: links = [] } = useQuery(
+    agentGroupLinksOptions(wsId, effectiveGroupId),
+  );
   const { data: threadRows = [] } = useQuery(
     agentGroupThreadsOptions(wsId, effectiveGroupId),
   );
@@ -286,14 +329,25 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
   const availableLinkGroups = groups.filter(
     (g) => g.id !== groupId && g.status !== "archived" && !linkedIds.has(g.id),
   );
+  const groupInstructionFile =
+    instructionFiles.find(
+      (file) => file.file_name === GROUP_INSTRUCTION_FILE_NAME,
+    ) ?? null;
   useEffect(() => {
     setEditName(selectedGroup?.name ?? "");
+    setEditDescription(selectedGroup?.description ?? "");
     setEditCoordinatorId(selectedGroup?.coordinator_agent_id ?? "");
   }, [
     selectedGroup?.id,
     selectedGroup?.name,
+    selectedGroup?.description,
     selectedGroup?.coordinator_agent_id,
   ]);
+  useEffect(() => {
+    setGroupInstructionContent(
+      groupInstructionFile?.content ?? DEFAULT_GROUP_INSTRUCTIONS,
+    );
+  }, [effectiveGroupId, groupInstructionFile?.content]);
 
   const addMember = async () => {
     if (!selectedGroup || !memberAgentId) return;
@@ -321,12 +375,45 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
     try {
       await api.updateAgentGroup(wsId, selectedGroup.id, {
         name: editName.trim(),
+        description: editDescription,
         coordinator_agent_id: editCoordinatorId,
       });
       await qc.invalidateQueries({ queryKey: agentGroupKeys.list(wsId) });
       toast.success("Team updated");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to update team");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const updateGroupAvatar = async (avatarUrl: string) => {
+    if (!selectedGroup) return;
+    await api.updateAgentGroup(wsId, selectedGroup.id, {
+      avatar_url: avatarUrl,
+    });
+    await qc.invalidateQueries({ queryKey: agentGroupKeys.list(wsId) });
+  };
+
+  const saveGroupInstructions = async () => {
+    if (!selectedGroup) return;
+    setBusy("group-instructions");
+    try {
+      await api.upsertAgentGroupInstructionFile(
+        wsId,
+        selectedGroup.id,
+        GROUP_INSTRUCTION_FILE_NAME,
+        {
+          content: groupInstructionContent,
+          metadata: { source: "team-runtime-detail" },
+        },
+      );
+      await qc.invalidateQueries({
+        queryKey: agentGroupKeys.instructionFiles(wsId, selectedGroup.id),
+      });
+      toast.success("群组指令已保存");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "保存群组指令失败");
     } finally {
       setBusy("");
     }
@@ -481,7 +568,9 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
             {selectedGroup ? (
               <>
                 <GroupCard
+                  group={selectedGroup}
                   editName={editName}
+                  editDescription={editDescription}
                   editCoordinatorId={editCoordinatorId}
                   members={members}
                   agents={agents}
@@ -492,8 +581,10 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
                   memberAgentId={memberAgentId}
                   linkGroupId={linkGroupId}
                   onEditNameChange={setEditName}
+                  onEditDescriptionChange={setEditDescription}
                   onEditCoordinatorIdChange={setEditCoordinatorId}
                   onUpdateGroup={updateGroup}
+                  onUploadAvatar={updateGroupAvatar}
                   onDeleteGroup={deleteGroup}
                   onMemberAgentIdChange={setMemberAgentId}
                   onLinkGroupIdChange={setLinkGroupId}
@@ -502,6 +593,13 @@ export function TeamRuntimeDetailPage({ groupId }: { groupId: string }) {
                   onAddLink={addLink}
                   onRemoveLink={removeLink}
                   busy={busy}
+                />
+                <GroupInstructionFileCard
+                  content={groupInstructionContent}
+                  savedAt={groupInstructionFile?.updated_at ?? null}
+                  busy={busy === "group-instructions"}
+                  onContentChange={setGroupInstructionContent}
+                  onSave={saveGroupInstructions}
                 />
                 <ThreadList
                   threads={threads}
@@ -553,8 +651,151 @@ function LoadingRow() {
   );
 }
 
+function GroupInstructionFileCard({
+  content,
+  savedAt,
+  busy,
+  onContentChange,
+  onSave,
+}: {
+  content: string;
+  savedAt: string | null;
+  busy: boolean;
+  onContentChange: (content: string) => void;
+  onSave: () => void;
+}) {
+  const preview = content.trim();
+  return (
+    <div className="rounded-md border bg-background">
+      <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <p className="truncate text-sm font-medium">GROUP.md</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {savedAt ? (
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              已保存 {new Date(savedAt).toLocaleString()}
+            </span>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onSave}
+            disabled={busy}
+          >
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            保存
+          </Button>
+        </div>
+      </div>
+      <Tabs defaultValue="edit" className="p-3">
+        <TabsList className="w-fit">
+          <TabsTrigger value="edit">Edit</TabsTrigger>
+          <TabsTrigger value="preview">Preview</TabsTrigger>
+        </TabsList>
+        <TabsContent value="edit" className="mt-3">
+          <Textarea
+            value={content}
+            onChange={(event) => onContentChange(event.target.value)}
+            className="min-h-56 resize-y font-mono text-xs leading-5"
+            spellCheck={false}
+          />
+        </TabsContent>
+        <TabsContent value="preview" className="mt-3">
+          <div className="min-h-56 rounded-md border bg-muted/20 p-3">
+            {preview ? (
+              <div className="text-sm">
+                <Markdown>{preview}</Markdown>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">暂无内容</p>
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function AgentGroupAvatarEditor({
+  group,
+  uploading,
+  onUpload,
+}: {
+  group: AgentGroup;
+  uploading: boolean;
+  onUpload: (url: string) => Promise<void>;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { upload, uploading: fileUploading } = useFileUpload(api);
+  const busy = uploading || fileUploading;
+  const initials = group.name
+    .split(/\s+/)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = "";
+    try {
+      const result = await upload(file);
+      if (!result) return;
+      await onUpload(result.link);
+      toast.success("群组头像已更新");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "上传群组头像失败");
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={busy}
+        aria-label="更换群组头像"
+      >
+        <ActorAvatarBase
+          name={group.name}
+          initials={initials}
+          avatarUrl={group.avatar_url}
+          isSquad
+          size={64}
+          className="rounded-none"
+        />
+        <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
+          {busy ? (
+            <Loader2 className="h-4 w-4 animate-spin text-white" />
+          ) : (
+            <Camera className="h-4 w-4 text-white" />
+          )}
+        </div>
+      </button>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleFile}
+      />
+    </>
+  );
+}
+
 function GroupCard(props: {
+  group: AgentGroup;
   editName: string;
+  editDescription: string;
   editCoordinatorId: string;
   members: any[];
   agents: any[];
@@ -565,8 +806,10 @@ function GroupCard(props: {
   memberAgentId: string;
   linkGroupId: string;
   onEditNameChange: (name: string) => void;
+  onEditDescriptionChange: (description: string) => void;
   onEditCoordinatorIdChange: (id: string) => void;
   onUpdateGroup: () => void;
+  onUploadAvatar: (url: string) => Promise<void>;
   onDeleteGroup: () => void;
   onMemberAgentIdChange: (id: string) => void;
   onLinkGroupIdChange: (id: string) => void;
@@ -583,66 +826,88 @@ function GroupCard(props: {
   const selectedLinkName =
     props.availableLinkGroups.find((g) => g.id === props.linkGroupId)?.name ??
     "";
+  const isDirty =
+    props.editName.trim() !== props.group.name ||
+    props.editDescription !== props.group.description ||
+    props.editCoordinatorId !== props.group.coordinator_agent_id;
   return (
     <div className="rounded-md border bg-background p-3">
-      <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_220px_auto_auto]">
-        <Input
-          value={props.editName}
-          onChange={(e) => props.onEditNameChange(e.target.value)}
-          className="h-8 min-w-0"
-          placeholder="Team name"
+      <div className="flex items-start gap-3">
+        <AgentGroupAvatarEditor
+          group={props.group}
+          uploading={props.busy === "avatar"}
+          onUpload={props.onUploadAvatar}
         />
-        <Select
-          value={props.editCoordinatorId}
-          onValueChange={(value) =>
-            value && props.onEditCoordinatorIdChange(value)
-          }
-        >
-          <SelectTrigger className="min-w-0" size="sm">
-            <SelectValue placeholder="Coordinator...">
-              {selectedEditCoordinatorName || undefined}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {props.agents
-              .filter((a) => !a.archived_at)
-              .map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.name}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={props.onUpdateGroup}
-          disabled={
-            !props.editName.trim() ||
-            !props.editCoordinatorId ||
-            props.busy === "update-group"
-          }
-        >
-          {props.busy === "update-group" ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Save className="h-3.5 w-3.5" />
-          )}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={props.onDeleteGroup}
-          disabled={props.busy === "delete-group"}
-        >
-          {props.busy === "delete-group" ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Trash2 className="h-3.5 w-3.5" />
-          )}
-        </Button>
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_220px_auto_auto]">
+            <Input
+              value={props.editName}
+              onChange={(e) => props.onEditNameChange(e.target.value)}
+              className="h-8 min-w-0"
+              placeholder="群组名称"
+            />
+            <Select
+              value={props.editCoordinatorId}
+              onValueChange={(value) =>
+                value && props.onEditCoordinatorIdChange(value)
+              }
+            >
+              <SelectTrigger className="min-w-0" size="sm">
+                <SelectValue placeholder="Coordinator...">
+                  {selectedEditCoordinatorName || undefined}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {props.agents
+                  .filter((a) => !a.archived_at)
+                  .map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={props.onUpdateGroup}
+              disabled={
+                !props.editName.trim() ||
+                !props.editCoordinatorId ||
+                !isDirty ||
+                props.busy === "update-group"
+              }
+            >
+              {props.busy === "update-group" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={props.onDeleteGroup}
+              disabled={props.busy === "delete-group"}
+            >
+              {props.busy === "delete-group" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </div>
+          <Textarea
+            value={props.editDescription}
+            onChange={(event) =>
+              props.onEditDescriptionChange(event.target.value)
+            }
+            className="min-h-16 resize-y text-sm"
+            placeholder="这个群组负责什么..."
+          />
+        </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         {props.members.map((m) => {
@@ -777,13 +1042,13 @@ function ThreadList({
           </EmptyHeader>
         </Empty>
       ) : (
-        <ItemGroup className="gap-1 p-2" data-size="sm">
+        <ItemGroup className="gap-0.5 p-1" data-size="sm">
           {threads.map((thread) => (
             <Item
               key={thread.id}
               variant={selectedThreadId === thread.id ? "muted" : "default"}
               size="sm"
-              className="items-start"
+              className="items-center px-3 py-1.5"
               render={
                 <button type="button" onClick={() => onSelect(thread.id)} />
               }
@@ -792,9 +1057,6 @@ function ThreadList({
                 <ItemTitle className="max-w-full truncate">
                   {thread.title || thread.objective}
                 </ItemTitle>
-                <ItemDescription className="line-clamp-2">
-                  {thread.objective}
-                </ItemDescription>
               </ItemContent>
               <ItemActions className="shrink-0">
                 <RuntimeStatusLabel status={thread.status} />
@@ -1124,8 +1386,8 @@ function ConversationMessage(props: {
             : isSummary
               ? "border-violet-200 bg-violet-50 text-violet-950"
               : isResult
-              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-              : "bg-muted/30"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+                : "bg-muted/30"
         }`}
       >
         <div
@@ -1156,11 +1418,7 @@ function ConversationMessage(props: {
           textForLength={displayContent}
           contentClassName={isMember ? "prose-invert" : undefined}
         >
-          {renderMessageMarkdown(
-            displayContent,
-            props.agents,
-            props.groups,
-          )}
+          {renderMessageMarkdown(displayContent, props.agents, props.groups)}
         </CollapsibleMessageText>
         {shouldRenderTaskTimeline ? (
           <GroupMessageTaskTimeline

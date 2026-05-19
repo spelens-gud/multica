@@ -8,7 +8,6 @@ import {
   FileText,
   KeyRound,
   ListTodo,
-  MessageSquare,
   Terminal,
   Users,
 } from "lucide-react";
@@ -29,7 +28,6 @@ import { SkillsTab } from "./tabs/skills-tab";
 import { EnvTab } from "./tabs/env-tab";
 import { CustomArgsTab } from "./tabs/custom-args-tab";
 import { ProfileFilesTab } from "./tabs/profile-files-tab";
-import { SessionsTab } from "./tabs/sessions-tab";
 import { GroupsTab } from "./tabs/groups-tab";
 import { ActorIssuesPanel } from "../../common/actor-issues-panel";
 import { useT } from "../../i18n";
@@ -39,18 +37,26 @@ type DetailTab =
   | "tasks"
   | "instructions"
   | "profile"
-  | "sessions"
   | "groups"
   | "skills"
   | "env"
   | "custom_args";
 
-const TAB_LABEL_KEY: Record<DetailTab, "activity" | "tasks" | "instructions" | "profile_files" | "sessions" | "groups" | "skills" | "environment" | "custom_args"> = {
+const TAB_LABEL_KEY: Record<
+  DetailTab,
+  | "activity"
+  | "tasks"
+  | "instructions"
+  | "profile_files"
+  | "groups"
+  | "skills"
+  | "environment"
+  | "custom_args"
+> = {
   activity: "activity",
   tasks: "tasks",
   instructions: "instructions",
   profile: "profile_files",
-  sessions: "sessions",
   groups: "groups",
   skills: "skills",
   env: "environment",
@@ -65,7 +71,6 @@ const detailTabs: {
   { id: "tasks", icon: ListTodo },
   { id: "instructions", icon: FileText },
   { id: "profile", icon: Files },
-  { id: "sessions", icon: MessageSquare },
   { id: "groups", icon: Users },
   { id: "skills", icon: BookOpenText },
   { id: "env", icon: KeyRound },
@@ -117,7 +122,7 @@ export function AgentOverviewPane({
   const [pendingTab, setPendingTab] = useState<DetailTab | null>(null);
 
   const runtime = agent.runtime_id
-    ? runtimes.find((r) => r.id === agent.runtime_id) ?? null
+    ? (runtimes.find((r) => r.id === agent.runtime_id) ?? null)
     : null;
 
   const requestTabChange = (next: DetailTab) => {
@@ -188,11 +193,6 @@ export function AgentOverviewPane({
             />
           </TabContent>
         )}
-        {activeTab === "sessions" && (
-          <TabContent wide>
-            <SessionsTab agent={agent} />
-          </TabContent>
-        )}
         {activeTab === "groups" && (
           <TabContent wide>
             <GroupsTab agent={agent} canEdit={canEdit} />
@@ -234,13 +234,17 @@ export function AgentOverviewPane({
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>{t(($) => $.tabs.discard_dialog_title)}</AlertDialogTitle>
+              <AlertDialogTitle>
+                {t(($) => $.tabs.discard_dialog_title)}
+              </AlertDialogTitle>
               <AlertDialogDescription>
                 {t(($) => $.tabs.discard_dialog_description)}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>{t(($) => $.tabs.discard_keep)}</AlertDialogCancel>
+              <AlertDialogCancel>
+                {t(($) => $.tabs.discard_keep)}
+              </AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={commitTabChange}
@@ -261,9 +265,17 @@ export function AgentOverviewPane({
 // instead of pushing the Save row off-screen). Tabs that don't opt in
 // behave as natural-height blocks; long content (e.g. Settings, long Skills
 // list) still scrolls via the parent's overflow-y-auto.
-function TabContent({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
+function TabContent({
+  children,
+  wide = false,
+}: {
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
   return (
-    <div className={`mx-auto flex h-full w-full flex-col p-4 md:p-6 ${wide ? "max-w-5xl" : "max-w-2xl"}`}>
+    <div
+      className={`mx-auto flex h-full w-full flex-col p-4 md:p-6 ${wide ? "max-w-5xl" : "max-w-2xl"}`}
+    >
       {children}
     </div>
   );

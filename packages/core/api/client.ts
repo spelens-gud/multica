@@ -15,6 +15,9 @@ import type {
   AgentProfileFile,
   AgentProfileFileName,
   AgentProfileFileRevision,
+  AgentGroupInstructionFile,
+  AgentGroupInstructionFileName,
+  AgentGroupInstructionFileRevision,
   AgentSession,
   AgentSessionMessage,
   AgentWorkspace,
@@ -394,7 +397,10 @@ export class ApiClient {
       throw new ApiError(message, res.status, res.statusText, body);
     }
 
-    this.logger.info(`← ${res.status} ${path}`, { rid, duration: `${Date.now() - start}ms` });
+    this.logger.info(`← ${res.status} ${path}`, {
+      rid,
+      duration: `${Date.now() - start}ms`,
+    });
     return res;
   }
 
@@ -524,39 +530,65 @@ export class ApiClient {
     if (params?.open_only) search.set("open_only", "true");
     const path = `/api/issues?${search}`;
     const raw = await this.fetch<unknown>(path);
-    return parseWithFallback(raw, ListIssuesResponseSchema, EMPTY_LIST_ISSUES_RESPONSE, {
-      endpoint: "GET /api/issues",
-    });
+    return parseWithFallback(
+      raw,
+      ListIssuesResponseSchema,
+      EMPTY_LIST_ISSUES_RESPONSE,
+      {
+        endpoint: "GET /api/issues",
+      },
+    );
   }
 
-  async listGroupedIssues(params: ListGroupedIssuesParams): Promise<GroupedIssuesResponse> {
+  async listGroupedIssues(
+    params: ListGroupedIssuesParams,
+  ): Promise<GroupedIssuesResponse> {
     const search = new URLSearchParams({ group_by: params.group_by });
     if (params.limit) search.set("limit", String(params.limit));
     if (params.offset) search.set("offset", String(params.offset));
     if (params.workspace_id) search.set("workspace_id", params.workspace_id);
-    if (params.statuses?.length) search.set("statuses", params.statuses.join(","));
-    if (params.priorities?.length) search.set("priorities", params.priorities.join(","));
-    if (params.assignee_types?.length) search.set("assignee_types", params.assignee_types.join(","));
+    if (params.statuses?.length)
+      search.set("statuses", params.statuses.join(","));
+    if (params.priorities?.length)
+      search.set("priorities", params.priorities.join(","));
+    if (params.assignee_types?.length)
+      search.set("assignee_types", params.assignee_types.join(","));
     if (params.assignee_id) search.set("assignee_id", params.assignee_id);
-    if (params.assignee_ids?.length) search.set("assignee_ids", params.assignee_ids.join(","));
+    if (params.assignee_ids?.length)
+      search.set("assignee_ids", params.assignee_ids.join(","));
     if (params.creator_id) search.set("creator_id", params.creator_id);
     if (params.project_id) search.set("project_id", params.project_id);
     if (params.assignee_filters?.length) {
-      search.set("assignee_filters", params.assignee_filters.map((f) => `${f.type}:${f.id}`).join(","));
+      search.set(
+        "assignee_filters",
+        params.assignee_filters.map((f) => `${f.type}:${f.id}`).join(","),
+      );
     }
     if (params.include_no_assignee) search.set("include_no_assignee", "true");
     if (params.creator_filters?.length) {
-      search.set("creator_filters", params.creator_filters.map((f) => `${f.type}:${f.id}`).join(","));
+      search.set(
+        "creator_filters",
+        params.creator_filters.map((f) => `${f.type}:${f.id}`).join(","),
+      );
     }
-    if (params.project_ids?.length) search.set("project_ids", params.project_ids.join(","));
+    if (params.project_ids?.length)
+      search.set("project_ids", params.project_ids.join(","));
     if (params.include_no_project) search.set("include_no_project", "true");
-    if (params.label_ids?.length) search.set("label_ids", params.label_ids.join(","));
-    if (params.group_assignee_type) search.set("group_assignee_type", params.group_assignee_type);
-    if (params.group_assignee_id) search.set("group_assignee_id", params.group_assignee_id);
+    if (params.label_ids?.length)
+      search.set("label_ids", params.label_ids.join(","));
+    if (params.group_assignee_type)
+      search.set("group_assignee_type", params.group_assignee_type);
+    if (params.group_assignee_id)
+      search.set("group_assignee_id", params.group_assignee_id);
     const raw = await this.fetch<unknown>(`/api/issues/grouped?${search}`);
-    return parseWithFallback(raw, GroupedIssuesResponseSchema, EMPTY_GROUPED_ISSUES_RESPONSE, {
-      endpoint: "GET /api/issues/grouped",
-    });
+    return parseWithFallback(
+      raw,
+      GroupedIssuesResponseSchema,
+      EMPTY_GROUPED_ISSUES_RESPONSE,
+      {
+        endpoint: "GET /api/issues/grouped",
+      },
+    );
   }
 
   async searchIssues(params: {
@@ -638,9 +670,14 @@ export class ApiClient {
 
   async listChildIssues(id: string): Promise<{ issues: Issue[] }> {
     const raw = await this.fetch<unknown>(`/api/issues/${id}/children`);
-    return parseWithFallback(raw, ChildIssuesResponseSchema, { issues: [] }, {
-      endpoint: "GET /api/issues/:id/children",
-    });
+    return parseWithFallback(
+      raw,
+      ChildIssuesResponseSchema,
+      { issues: [] },
+      {
+        endpoint: "GET /api/issues/:id/children",
+      },
+    );
   }
 
   async getChildIssueProgress(): Promise<{
@@ -697,19 +734,26 @@ export class ApiClient {
   }
 
   async listTimeline(issueId: string): Promise<TimelineEntry[]> {
-    const raw = await this.fetch<unknown>(
-      `/api/issues/${issueId}/timeline`,
+    const raw = await this.fetch<unknown>(`/api/issues/${issueId}/timeline`);
+    return parseWithFallback(
+      raw,
+      TimelineEntriesSchema,
+      EMPTY_TIMELINE_ENTRIES,
+      {
+        endpoint: "GET /api/issues/:id/timeline",
+      },
     );
-    return parseWithFallback(raw, TimelineEntriesSchema, EMPTY_TIMELINE_ENTRIES, {
-      endpoint: "GET /api/issues/:id/timeline",
-    });
   }
 
   async getAssigneeFrequency(): Promise<AssigneeFrequencyEntry[]> {
     return this.fetch("/api/assignee-frequency");
   }
 
-  async updateComment(commentId: string, content: string, attachmentIds?: string[]): Promise<Comment> {
+  async updateComment(
+    commentId: string,
+    content: string,
+    attachmentIds?: string[],
+  ): Promise<Comment> {
     return this.fetch(`/api/comments/${commentId}`, {
       method: "PUT",
       body: JSON.stringify({ content, attachment_ids: attachmentIds }),
@@ -725,7 +769,9 @@ export class ApiClient {
   }
 
   async unresolveComment(commentId: string): Promise<Comment> {
-    return this.fetch(`/api/comments/${commentId}/resolve`, { method: "DELETE" });
+    return this.fetch(`/api/comments/${commentId}/resolve`, {
+      method: "DELETE",
+    });
   }
 
   async addReaction(commentId: string, emoji: string): Promise<Reaction> {
@@ -1022,6 +1068,64 @@ export class ApiClient {
     return this.fetch(`/api/workspaces/${workspaceId}/agent-groups${suffix}`);
   }
 
+  async listAgentGroupInstructionFiles(
+    workspaceId: string,
+    groupId: string,
+  ): Promise<AgentGroupInstructionFile[]> {
+    return this.fetch(
+      `/api/workspaces/${workspaceId}/agent-groups/${groupId}/instruction-files`,
+    );
+  }
+
+  async getAgentGroupInstructionFile(
+    workspaceId: string,
+    groupId: string,
+    fileName: AgentGroupInstructionFileName,
+  ): Promise<AgentGroupInstructionFile> {
+    return this.fetch(
+      `/api/workspaces/${workspaceId}/agent-groups/${groupId}/instruction-files/${encodeURIComponent(fileName)}`,
+    );
+  }
+
+  async upsertAgentGroupInstructionFile(
+    workspaceId: string,
+    groupId: string,
+    fileName: AgentGroupInstructionFileName,
+    data: { content: string; metadata?: Record<string, unknown> },
+  ): Promise<AgentGroupInstructionFile> {
+    return this.fetch(
+      `/api/workspaces/${workspaceId}/agent-groups/${groupId}/instruction-files/${encodeURIComponent(fileName)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(data),
+      },
+    );
+  }
+
+  async listAgentGroupInstructionFileRevisions(
+    workspaceId: string,
+    groupId: string,
+    fileName: AgentGroupInstructionFileName,
+  ): Promise<AgentGroupInstructionFileRevision[]> {
+    return this.fetch(
+      `/api/workspaces/${workspaceId}/agent-groups/${groupId}/instruction-files/${encodeURIComponent(fileName)}/revisions`,
+    );
+  }
+
+  async restoreAgentGroupInstructionFileRevision(
+    workspaceId: string,
+    groupId: string,
+    fileName: AgentGroupInstructionFileName,
+    revisionId: string,
+  ): Promise<AgentGroupInstructionFile> {
+    return this.fetch(
+      `/api/workspaces/${workspaceId}/agent-groups/${groupId}/instruction-files/${encodeURIComponent(fileName)}/revisions/${revisionId}/restore`,
+      {
+        method: "POST",
+      },
+    );
+  }
+
   async createAgentGroup(
     workspaceId: string,
     data: CreateAgentGroupRequest,
@@ -1302,13 +1406,16 @@ export class ApiClient {
   // as the per-runtime endpoints above).
   // ---------------------------------------------------------------------------
 
-  async getDashboardUsageDaily(
-    params: { days?: number; project_id?: string | null },
-  ): Promise<DashboardUsageDaily[]> {
+  async getDashboardUsageDaily(params: {
+    days?: number;
+    project_id?: string | null;
+  }): Promise<DashboardUsageDaily[]> {
     const search = new URLSearchParams();
     if (params.days) search.set("days", String(params.days));
     if (params.project_id) search.set("project_id", params.project_id);
-    const raw = await this.fetch<unknown>(`/api/dashboard/usage/daily?${search}`);
+    const raw = await this.fetch<unknown>(
+      `/api/dashboard/usage/daily?${search}`,
+    );
     return parseWithFallback<DashboardUsageDaily[]>(
       raw,
       DashboardUsageDailyListSchema,
@@ -1317,13 +1424,16 @@ export class ApiClient {
     );
   }
 
-  async getDashboardUsageByAgent(
-    params: { days?: number; project_id?: string | null },
-  ): Promise<DashboardUsageByAgent[]> {
+  async getDashboardUsageByAgent(params: {
+    days?: number;
+    project_id?: string | null;
+  }): Promise<DashboardUsageByAgent[]> {
     const search = new URLSearchParams();
     if (params.days) search.set("days", String(params.days));
     if (params.project_id) search.set("project_id", params.project_id);
-    const raw = await this.fetch<unknown>(`/api/dashboard/usage/by-agent?${search}`);
+    const raw = await this.fetch<unknown>(
+      `/api/dashboard/usage/by-agent?${search}`,
+    );
     return parseWithFallback<DashboardUsageByAgent[]>(
       raw,
       DashboardUsageByAgentListSchema,
@@ -1332,13 +1442,16 @@ export class ApiClient {
     );
   }
 
-  async getDashboardAgentRunTime(
-    params: { days?: number; project_id?: string | null },
-  ): Promise<DashboardAgentRunTime[]> {
+  async getDashboardAgentRunTime(params: {
+    days?: number;
+    project_id?: string | null;
+  }): Promise<DashboardAgentRunTime[]> {
     const search = new URLSearchParams();
     if (params.days) search.set("days", String(params.days));
     if (params.project_id) search.set("project_id", params.project_id);
-    const raw = await this.fetch<unknown>(`/api/dashboard/agent-runtime?${search}`);
+    const raw = await this.fetch<unknown>(
+      `/api/dashboard/agent-runtime?${search}`,
+    );
     return parseWithFallback<DashboardAgentRunTime[]>(
       raw,
       DashboardAgentRunTimeListSchema,
@@ -1347,13 +1460,16 @@ export class ApiClient {
     );
   }
 
-  async getDashboardRunTimeDaily(
-    params: { days?: number; project_id?: string | null },
-  ): Promise<DashboardRunTimeDaily[]> {
+  async getDashboardRunTimeDaily(params: {
+    days?: number;
+    project_id?: string | null;
+  }): Promise<DashboardRunTimeDaily[]> {
     const search = new URLSearchParams();
     if (params.days) search.set("days", String(params.days));
     if (params.project_id) search.set("project_id", params.project_id);
-    const raw = await this.fetch<unknown>(`/api/dashboard/runtime/daily?${search}`);
+    const raw = await this.fetch<unknown>(
+      `/api/dashboard/runtime/daily?${search}`,
+    );
     return parseWithFallback<DashboardRunTimeDaily[]>(
       raw,
       DashboardRunTimeDailyListSchema,
@@ -1788,7 +1904,8 @@ export class ApiClient {
     formData.append("file", file);
     if (opts?.issueId) formData.append("issue_id", opts.issueId);
     if (opts?.commentId) formData.append("comment_id", opts.commentId);
-    if (opts?.chatSessionId) formData.append("chat_session_id", opts.chatSessionId);
+    if (opts?.chatSessionId)
+      formData.append("chat_session_id", opts.chatSessionId);
 
     const rid = createRequestId();
     const start = Date.now();
@@ -1815,7 +1932,10 @@ export class ApiClient {
       throw new Error(message);
     }
 
-    this.logger.info(`← ${res.status} /api/upload-file`, { rid, duration: `${Date.now() - start}ms` });
+    this.logger.info(`← ${res.status} /api/upload-file`, {
+      rid,
+      duration: `${Date.now() - start}ms`,
+    });
     const raw = (await res.json()) as unknown;
     return parseWithFallback(raw, AttachmentResponseSchema, EMPTY_ATTACHMENT, {
       endpoint: "POST /api/upload-file",
@@ -1852,7 +1972,10 @@ export class ApiClient {
     await this.fetch(`/api/chat/sessions/${id}`, { method: "DELETE" });
   }
 
-  async updateChatSession(id: string, data: { title: string }): Promise<ChatSession> {
+  async updateChatSession(
+    id: string,
+    data: { title: string },
+  ): Promise<ChatSession> {
     return this.fetch(`/api/chat/sessions/${id}`, {
       method: "PATCH",
       body: JSON.stringify(data),
@@ -2089,12 +2212,32 @@ export class ApiClient {
     return this.fetch(`/api/squads/${id}`);
   }
 
-  async createSquad(data: { name: string; description?: string; leader_id: string; avatar_url?: string }): Promise<Squad> {
-    return this.fetch("/api/squads", { method: "POST", body: JSON.stringify(data) });
+  async createSquad(data: {
+    name: string;
+    description?: string;
+    leader_id: string;
+    avatar_url?: string;
+  }): Promise<Squad> {
+    return this.fetch("/api/squads", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
   }
 
-  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string }): Promise<Squad> {
-    return this.fetch(`/api/squads/${id}`, { method: "PUT", body: JSON.stringify(data) });
+  async updateSquad(
+    id: string,
+    data: {
+      name?: string;
+      description?: string;
+      instructions?: string;
+      leader_id?: string;
+      avatar_url?: string;
+    },
+  ): Promise<Squad> {
+    return this.fetch(`/api/squads/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
   }
 
   async deleteSquad(id: string): Promise<void> {
@@ -2105,16 +2248,34 @@ export class ApiClient {
     return this.fetch(`/api/squads/${squadId}/members`);
   }
 
-  async addSquadMember(squadId: string, data: { member_type: string; member_id: string; role?: string }): Promise<SquadMember> {
-    return this.fetch(`/api/squads/${squadId}/members`, { method: "POST", body: JSON.stringify(data) });
+  async addSquadMember(
+    squadId: string,
+    data: { member_type: string; member_id: string; role?: string },
+  ): Promise<SquadMember> {
+    return this.fetch(`/api/squads/${squadId}/members`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
   }
 
-  async removeSquadMember(squadId: string, data: { member_type: string; member_id: string }): Promise<void> {
-    await this.fetch(`/api/squads/${squadId}/members`, { method: "DELETE", body: JSON.stringify(data) });
+  async removeSquadMember(
+    squadId: string,
+    data: { member_type: string; member_id: string },
+  ): Promise<void> {
+    await this.fetch(`/api/squads/${squadId}/members`, {
+      method: "DELETE",
+      body: JSON.stringify(data),
+    });
   }
 
-  async updateSquadMemberRole(squadId: string, data: { member_type: string; member_id: string; role: string }): Promise<SquadMember> {
-    return this.fetch(`/api/squads/${squadId}/members/role`, { method: "PATCH", body: JSON.stringify(data) });
+  async updateSquadMemberRole(
+    squadId: string,
+    data: { member_type: string; member_id: string; role: string },
+  ): Promise<SquadMember> {
+    return this.fetch(`/api/squads/${squadId}/members/role`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
   }
 
   // Autopilots
@@ -2196,21 +2357,33 @@ export class ApiClient {
   }
 
   // GitHub integration
-  async getGitHubConnectURL(workspaceId: string): Promise<GitHubConnectResponse> {
+  async getGitHubConnectURL(
+    workspaceId: string,
+  ): Promise<GitHubConnectResponse> {
     return this.fetch(`/api/workspaces/${workspaceId}/github/connect`);
   }
 
-  async listGitHubInstallations(workspaceId: string): Promise<ListGitHubInstallationsResponse> {
+  async listGitHubInstallations(
+    workspaceId: string,
+  ): Promise<ListGitHubInstallationsResponse> {
     return this.fetch(`/api/workspaces/${workspaceId}/github/installations`);
   }
 
-  async deleteGitHubInstallation(workspaceId: string, installationId: string): Promise<void> {
-    await this.fetch(`/api/workspaces/${workspaceId}/github/installations/${installationId}`, {
-      method: "DELETE",
-    });
+  async deleteGitHubInstallation(
+    workspaceId: string,
+    installationId: string,
+  ): Promise<void> {
+    await this.fetch(
+      `/api/workspaces/${workspaceId}/github/installations/${installationId}`,
+      {
+        method: "DELETE",
+      },
+    );
   }
 
-  async listIssuePullRequests(issueId: string): Promise<{ pull_requests: GitHubPullRequest[] }> {
+  async listIssuePullRequests(
+    issueId: string,
+  ): Promise<{ pull_requests: GitHubPullRequest[] }> {
     return this.fetch(`/api/issues/${issueId}/pull-requests`);
   }
 }

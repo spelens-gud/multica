@@ -1,6 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../api";
-import type { AgentProfileFileName } from "../types";
+import type {
+  AgentGroupInstructionFileName,
+  AgentProfileFileName,
+} from "../types";
 
 export const agentTaskSnapshotKeys = {
   all: (wsId: string) => ["workspaces", wsId, "agent-task-snapshot"] as const,
@@ -94,6 +97,14 @@ export const agentGroupKeys = {
   list: (wsId: string) => [...agentGroupKeys.all(wsId), "list"] as const,
   members: (wsId: string, groupId: string) =>
     [...agentGroupKeys.all(wsId), groupId, "members"] as const,
+  instructionFiles: (wsId: string, groupId: string) =>
+    [...agentGroupKeys.all(wsId), groupId, "instruction-files"] as const,
+  instructionFileRevisions: (wsId: string, groupId: string, fileName: string) =>
+    [
+      ...agentGroupKeys.instructionFiles(wsId, groupId),
+      fileName,
+      "revisions",
+    ] as const,
   links: (wsId: string, groupId: string) =>
     [...agentGroupKeys.all(wsId), groupId, "links"] as const,
   threads: (wsId: string, groupId?: string) =>
@@ -124,7 +135,8 @@ export function agentTasksOptions(wsId: string, agentId: string) {
 export const agentTemplateKeys = {
   all: () => ["agent-templates"] as const,
   list: () => [...agentTemplateKeys.all(), "list"] as const,
-  detail: (slug: string) => [...agentTemplateKeys.all(), "detail", slug] as const,
+  detail: (slug: string) =>
+    [...agentTemplateKeys.all(), "detail", slug] as const,
 };
 
 export function agentTemplateListOptions() {
@@ -155,7 +167,11 @@ export function agentProfileFilesOptions(wsId: string, agentId: string) {
   });
 }
 
-export function agentProfileFileRevisionsOptions(wsId: string, agentId: string, fileName: AgentProfileFileName) {
+export function agentProfileFileRevisionsOptions(
+  wsId: string,
+  agentId: string,
+  fileName: AgentProfileFileName,
+) {
   return queryOptions({
     queryKey: agentProfileKeys.revisions(wsId, agentId, fileName),
     queryFn: () => api.listAgentProfileFileRevisions(wsId, agentId, fileName),
@@ -179,7 +195,8 @@ export function agentWorkspaceOptions(wsId: string, agentId: string) {
 export function agentSessionsOptions(wsId: string, agentId: string) {
   return queryOptions({
     queryKey: agentSessionKeys.list(wsId, agentId),
-    queryFn: () => api.listAgentSessions(wsId, { agent_id: agentId, limit: 50 }),
+    queryFn: () =>
+      api.listAgentSessions(wsId, { agent_id: agentId, limit: 50 }),
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: true,
@@ -218,6 +235,36 @@ export function agentGroupMembersOptions(wsId: string, groupId: string) {
   });
 }
 
+export function agentGroupInstructionFilesOptions(
+  wsId: string,
+  groupId: string,
+) {
+  return queryOptions({
+    queryKey: agentGroupKeys.instructionFiles(wsId, groupId),
+    queryFn: () => api.listAgentGroupInstructionFiles(wsId, groupId),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!groupId,
+  });
+}
+
+export function agentGroupInstructionFileRevisionsOptions(
+  wsId: string,
+  groupId: string,
+  fileName: AgentGroupInstructionFileName,
+) {
+  return queryOptions({
+    queryKey: agentGroupKeys.instructionFileRevisions(wsId, groupId, fileName),
+    queryFn: () =>
+      api.listAgentGroupInstructionFileRevisions(wsId, groupId, fileName),
+    staleTime: 30 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+    enabled: !!groupId,
+  });
+}
+
 export function agentGroupLinksOptions(wsId: string, groupId: string) {
   return queryOptions({
     queryKey: agentGroupKeys.links(wsId, groupId),
@@ -232,7 +279,8 @@ export function agentGroupLinksOptions(wsId: string, groupId: string) {
 export function agentGroupThreadsOptions(wsId: string, groupId?: string) {
   return queryOptions({
     queryKey: agentGroupKeys.threads(wsId, groupId),
-    queryFn: () => api.listAgentGroupThreads(wsId, { group_id: groupId, limit: 50 }),
+    queryFn: () =>
+      api.listAgentGroupThreads(wsId, { group_id: groupId, limit: 50 }),
     staleTime: 30 * 1000,
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: true,

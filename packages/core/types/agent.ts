@@ -70,7 +70,13 @@ export interface AgentTask {
   // autopilot-spawned. Check chat_session_id / autopilot_run_id to tell
   // which source produced it.
   issue_id: string;
-  status: "queued" | "dispatched" | "running" | "completed" | "failed" | "cancelled";
+  status:
+    | "queued"
+    | "dispatched"
+    | "running"
+    | "completed"
+    | "failed"
+    | "cancelled";
   priority: number;
   dispatched_at: string | null;
   started_at: string | null;
@@ -110,7 +116,13 @@ export interface AgentTask {
    * the daemon reports a work_dir (typically once execution starts).
    */
   work_dir?: string;
-  kind?: "comment" | "autopilot" | "chat" | "quick_create" | "subagent" | "direct";
+  kind?:
+    | "comment"
+    | "autopilot"
+    | "chat"
+    | "quick_create"
+    | "subagent"
+    | "direct";
 }
 
 export interface Agent {
@@ -286,6 +298,8 @@ export type AgentProfileFileName =
   | "IDENTITY.md"
   | "HEARTBEAT.md";
 
+export type AgentGroupInstructionFileName = "GROUP.md";
+
 export interface AgentWorkspace {
   id: string;
   workspace_id: string;
@@ -305,8 +319,22 @@ export interface AgentSession {
   agent_id: string;
   parent_session_id: string | null;
   session_key: string;
-  kind: "main" | "issue_task" | "chat" | "a2a" | "subagent" | "heartbeat" | string;
-  status: "active" | "idle" | "running" | "completed" | "failed" | "cancelled" | string;
+  kind:
+    | "main"
+    | "issue_task"
+    | "chat"
+    | "a2a"
+    | "subagent"
+    | "heartbeat"
+    | string;
+  status:
+    | "active"
+    | "idle"
+    | "running"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | string;
   issue_id: string | null;
   chat_session_id: string | null;
   task_id: string | null;
@@ -362,6 +390,31 @@ export interface AgentGroup {
   updated_at: string;
 }
 
+export interface AgentGroupInstructionFile {
+  id: string;
+  workspace_id: string;
+  group_id: string;
+  file_name: AgentGroupInstructionFileName;
+  content: string;
+  metadata: Record<string, unknown>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentGroupInstructionFileRevision {
+  id: string;
+  instruction_file_id: string;
+  workspace_id: string;
+  group_id: string;
+  file_name: AgentGroupInstructionFileName;
+  content: string;
+  metadata: Record<string, unknown>;
+  created_by: string | null;
+  created_at: string;
+}
+
 export interface AgentGroupMember {
   id: string;
   workspace_id: string;
@@ -412,7 +465,13 @@ export interface AgentGroupMessage {
   source_type: "system" | "agent" | "group" | "member" | string;
   source_agent_id: string | null;
   source_group_id: string | null;
-  message_type: "message" | "request" | "result" | "system" | "decision" | string;
+  message_type:
+    | "message"
+    | "request"
+    | "result"
+    | "system"
+    | "decision"
+    | string;
   content: string;
   payload: Record<string, unknown>;
   provenance: Record<string, unknown>;

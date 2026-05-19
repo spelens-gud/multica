@@ -47,10 +47,16 @@ const modeOptions: {
   label: string;
   icon: LucideIcon;
 }[] = [
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-  { value: "system", label: "System", icon: Laptop },
+  { value: "light", label: "浅色", icon: Sun },
+  { value: "dark", label: "深色", icon: Moon },
+  { value: "system", label: "跟随系统", icon: Laptop },
 ];
+
+const reduceMotionLabels: Record<AppearanceSettings["reduceMotion"], string> = {
+  system: "跟随系统",
+  on: "开启",
+  off: "关闭",
+};
 
 function currentScheme(mode: AppearanceMode, resolvedTheme: string | undefined): Scheme {
   if (mode === "system") return resolvedTheme === "dark" ? "dark" : "light";
@@ -240,8 +246,8 @@ export function AppearanceTab() {
       <section className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex items-start justify-between gap-4 px-4 py-4">
           <div>
-            <h2 className="text-sm font-semibold">Theme</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Use light, dark, or match system settings.</p>
+            <h2 className="text-sm font-semibold">主题</h2>
+            <p className="mt-1 text-sm text-muted-foreground">使用浅色、深色，或跟随系统外观。</p>
           </div>
           <ToggleGroup
             value={[settings.mode]}
@@ -275,8 +281,8 @@ export function AppearanceTab() {
       <section className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-4 py-3">
           <div>
-            <h2 className="text-sm font-semibold">{scheme === "dark" ? "Dark Theme" : "Light Theme"}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Codex-style chrome and code appearance.</p>
+            <h2 className="text-sm font-semibold">{scheme === "dark" ? "深色主题" : "浅色主题"}</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">应用外壳和代码区域的显示样式。</p>
           </div>
           <Button
             variant="ghost"
@@ -285,14 +291,14 @@ export function AppearanceTab() {
               void navigator.clipboard.writeText(JSON.stringify(theme, null, 2));
             }}
           >
-            Copy Theme
+            复制主题
           </Button>
           <Select
             value={activeThemeId}
             onValueChange={(value) => setPreset(value as AppearanceThemeId)}
           >
             <SelectTrigger className="w-48">
-              <SelectValue placeholder="Select theme" />
+              <SelectValue placeholder="选择主题" />
             </SelectTrigger>
             <SelectContent align="end" alignItemWithTrigger>
               <SelectGroup>
@@ -306,23 +312,23 @@ export function AppearanceTab() {
           </Select>
         </div>
 
-        <ColorField label="Accent" value={theme.accent} onChange={(accent) => updateTheme((t) => ({ ...t, accent }))} />
-        <ColorField label="Background" value={theme.surface} onChange={(surface) => updateTheme((t) => ({ ...t, surface }))} />
-        <ColorField label="Foreground" value={theme.ink} onChange={(ink) => updateTheme((t) => ({ ...t, ink }))} />
+        <ColorField label="强调色" value={theme.accent} onChange={(accent) => updateTheme((t) => ({ ...t, accent }))} />
+        <ColorField label="背景色" value={theme.surface} onChange={(surface) => updateTheme((t) => ({ ...t, surface }))} />
+        <ColorField label="前景色" value={theme.ink} onChange={(ink) => updateTheme((t) => ({ ...t, ink }))} />
         <TextField
-          label="UI Font"
+          label="界面字体"
           value={theme.fonts.ui}
           onChange={(ui) => updateTheme((t) => ({ ...t, fonts: { ...t.fonts, ui } }))}
         />
         <TextField
-          label="Code Font"
+          label="代码字体"
           value={theme.fonts.code}
           onChange={(code) => updateTheme((t) => ({ ...t, fonts: { ...t.fonts, code } }))}
         />
-        <SettingRow title="Translucent sidebar">
+        <SettingRow title="半透明侧边栏">
           <Switch checked={!theme.opaqueWindows} onCheckedChange={(checked) => updateTheme((t) => ({ ...t, opaqueWindows: !checked }))} />
         </SettingRow>
-        <SettingRow title="Contrast">
+        <SettingRow title="对比度">
           <div className="flex w-56 items-center gap-3">
             <Slider
               value={[theme.contrast]}
@@ -340,10 +346,10 @@ export function AppearanceTab() {
       </section>
 
       <section className="overflow-hidden rounded-xl border border-border bg-card">
-        <SettingRow title="Use pointer cursor" description="Show a pointer cursor when hovering interactive elements.">
+        <SettingRow title="使用手型光标" description="鼠标悬停在可交互元素上时显示手型光标。">
           <Switch checked={settings.usePointerCursors} onCheckedChange={(usePointerCursors) => commit({ ...settings, usePointerCursors })} />
         </SettingRow>
-        <SettingRow title="Reduce motion" description="Reduce animations or match system preference.">
+        <SettingRow title="减少动态效果" description="减少动画，或跟随系统的动态效果偏好。">
           <ToggleGroup
             value={[settings.reduceMotion]}
             onValueChange={(next) => {
@@ -357,14 +363,14 @@ export function AppearanceTab() {
               <ToggleGroupItem
                 key={value}
                 value={value}
-                className="px-3 capitalize"
+                className="px-3"
               >
-                {value}
+                {reduceMotionLabels[value]}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </SettingRow>
-        <SettingRow title="UI font size" description="Adjust the base UI font size used by Multica.">
+        <SettingRow title="界面字号" description="调整 Multica 的基础界面字号。">
           <div className="flex items-center gap-2">
             <Input
               type="number"
@@ -377,7 +383,7 @@ export function AppearanceTab() {
             <span className="text-sm text-muted-foreground">px</span>
           </div>
         </SettingRow>
-        <SettingRow title="Code font size" description="Adjust the base code font size used by Multica.">
+        <SettingRow title="代码字号" description="调整 Multica 的基础代码字号。">
           <div className="flex items-center gap-2">
             <Input
               type="number"
@@ -390,7 +396,7 @@ export function AppearanceTab() {
             <span className="text-sm text-muted-foreground">px</span>
           </div>
         </SettingRow>
-        <SettingRow title="Font smoothing" description="Use macOS-style antialiasing for text.">
+        <SettingRow title="字体平滑" description="使用 macOS 风格的文字抗锯齿效果。">
           <Switch checked={settings.useFontSmoothing} onCheckedChange={(useFontSmoothing) => commit({ ...settings, useFontSmoothing })} />
         </SettingRow>
         <div className="border-t border-border px-4 py-3">
@@ -400,7 +406,7 @@ export function AppearanceTab() {
             onClick={() => commit(defaultAppearanceSettings)}
           >
             <RotateCcw className="size-4" />
-            Reset Appearance
+            重置外观
           </Button>
         </div>
       </section>
